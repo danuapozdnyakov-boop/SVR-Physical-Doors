@@ -1,4 +1,4 @@
-Matching source for SVRPhysicalDoors 0.1.41.
+Matching source for SVRPhysicalDoors 0.1.44.
 The SVRPhysicalDoors/ directory contains the exact source snapshot used for the packaged DLL. See its models.generated.h and included policy/math tests.
 CMake build dependencies and upstream licenses are retained from the previous source release; a clean-machine CMake rebuild has not been independently verified.
 The author built the shipped DLL using MSVC 14.51 and CommonLibSSE-NG with VR enabled.

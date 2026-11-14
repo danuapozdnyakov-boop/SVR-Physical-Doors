@@ -1,16 +1,16 @@
 {
-  "version": "0.1.41",
-  "archive": "SVRPhysicalDoors-0.1.41-beta.zip",
-  "archive_sha256": "cfb75f4efb97838a89ef5afbf5515a3abfedb972097a47c39366ba2a95e716e3",
-  "dll_sha256": "0e4d9a11e7c0063d137e186bd77d340811b79aa68e305b4b8ba75fd95b9b62e3",
+  "version": "0.1.44",
+  "archive": "SVRPhysicalDoors-0.1.44-beta.zip",
+  "archive_sha256": "b794fec8af7cf7df986a8a3a032f4e733943338d406aca7f9a5af039653f74b8",
+  "dll_sha256": "a7005d7520a32bd8c0b68211cc2635bdb4e09a0d5adfb1d60ec8d66be8de3a8d",
   "meshes": 168,
   "PBR_in_base": false,
   "payload": {
-    "CHANGELOG.txt": "18d44c2e19dbcb1ac811f52135fe875545a110e4b5a6da21dcf94ef81ec90ffb",
+    "CHANGELOG.txt": "863127e39462b831284b236c5d11ccbfd21ad701f0f945914fbf127690de298e",
     "COPYING.txt": "f817886ee6bb65ed3098a7987b1e9781653d15c71f85589ce0d2af663c66d373",
     "CREDITS.txt": "0192454ec8ce30415871b90ba0394364a439dea8b572da884d5857d542a1ea80",
     "EXCEPTIONS.md": "649272d176502ce31cd1314810f4b27035bf08417b4f09c6a2971d13ea4a7aba",
-    "README.txt": "b3aa8a82dc781821c5e7904e238e7b4623d4014d0c2c8c65857e6cb2bfcc6174",
+    "README.txt": "4aab3773501528f18c26434f7b571778a5665d9e7e1930d7ad1ae685ba9910f0",
     "SVRPhysicalDoors.esp": "468c402f75fab7af9be2601cdfbf3c18d930479d091c9621a8bece11b35726f8",
     "Interface\\Translations\\SVRPhysicalDoors_ENGLISH.txt": "463bfc9e73614123c19f78990ad7b597f66e025b26a57ef106bdb54bba471a3a",
     "Interface\\Translations\\SVRPhysicalDoors_RUSSIAN.txt": "151758040ed6cad727d8b6e4d16c490ea443638f6f7260f7daabee8fc01a5066",
@@ -80,7 +80,7 @@
     "meshes\\svrphysicaldoorsg110\\architecture\\whiterun\\wrfarmfence\\wrfencestrgate01door01.nif": "ceea04704c14137b068cc4b2e1fc8d922a289eb6165df36266d08edaa60e500f",
     "meshes\\svrphysicaldoorsg110\\architecture\\whiterun\\wrinteriors\\wrjaildoor01.nif": "61bbbc813ff5e5d311e47492eb8644cb5898323663fc82f918712de8b61a7695",
     "meshes\\svrphysicaldoorsg110\\architecture\\whiterun\\wrterrain\\wrskyforge01door01.nif": "6ca276ff4aa03e05df2f3de14553545f700731746d14a9bf0f1f10d53e7647ac",
-    "meshes\\svrphysicaldoorsg110\\architecture\\whiterun\\wrinteriors\\wrdungeon\\wrprisoncellfloorgrate01door.nif": "ced4acd2d9c734a2dcedbc247c7486c7e9832f35bbbc619ff2f0f5f7ec9d8e9b",
+    "meshes\\svrphysicaldoorsg110\\architecture\\whiterun\\wrinteriors\\wrdungeon\\wrprisoncellfloorgrate01door_floorsupport.nif": "53a003c42bd19bca8cf721fc2f9f47e0d896ab1ed5c203e7a980c3458f06d87d",
     "meshes\\svrphysicaldoorsg110\\architecture\\whiterun\\wrinteriors\\wrskyforgeunderforge\\wrunderforgedoor01.nif": "6468d86c1597fd1e4e927383053066bf9a9f8105c685f62dc6cab210bc2eeec6",
     "meshes\\svrphysicaldoorsg110\\architecture\\windhelm\\doors\\wharenadoor.nif": "1bd6a5043c14e5c59e5bad07080e2ba9e74a8d0ff723637a858c67f44a1c840e",
     "meshes\\svrphysicaldoorsg110\\architecture\\windhelm\\doors\\whcastledoorentrance.nif": "964e750daadfb52e326cd72c8d414b45bbf3f7151ac9a052c022f7f384430219",
@@ -184,7 +184,7 @@
     "meshes\\svrphysicaldoorsg110\\dungeons\\ship\\katariah\\shipkatariahdoorload01.nif": "76213c412f760b6c09d1ac98fdd831b5516a0b9cfa1add4d1e41c89867b66ae0",
     "meshes\\svrphysicaldoorsg110\\dungeons\\ship\\questitems\\shipanchorchain01.nif": "055ac36c816e9c763482163ba4f267bc173f824019676b6e27a6be34e9e3c726",
     "meshes\\svrphysicaldoorsg110\\_byoh\\architecture\\byohhouse\\byohwrdoorload01.nif": "0546cf0d500ec347025649721f133c0beebff4f17936cdfd7c84cb88cae893b4",
-    "SKSE\\Plugins\\SVRPhysicalDoors.dll": "0e4d9a11e7c0063d137e186bd77d340811b79aa68e305b4b8ba75fd95b9b62e3",
+    "SKSE\\Plugins\\SVRPhysicalDoors.dll": "a7005d7520a32bd8c0b68211cc2635bdb4e09a0d5adfb1d60ec8d66be8de3a8d",
     "SKSE\\Plugins\\SVRPhysicalDoors.ini": "35eb3a974ca77c08b382e4a2f558003137acebd8fd96b4bc3db7abe388d9acff"
   }
 }

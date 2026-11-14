@@ -1,8 +1,13 @@
-# SVRPhysicalDoors 0.1.41 Beta — source
+# SVRPhysicalDoors 0.1.44 Beta — source
 
-Source matching the 0.1.41 Beta runtime archive. This repository is for code review and development; it is not an installable mod.
+Source matching the 0.1.44 Beta runtime archive. This repository is for code review and development; it is not an installable mod.
 
-## Changes in 0.1.41
+## Changes in 0.1.44
+- Recover door tracking after entering a playable world if the SKSE load notification is missing.
+- Add character support to the Whiterun jail escape grate.
+- Reduce reference scans to four per second in the same cell and log slow scans.
+
+## Previous changes in 0.1.41
 - Leave the Riften market stall door to Interactive Activators VR when active.
 - Validate lock state and the HIGGS hold before dispatching a grab-triggered lockpick request.
 
