@@ -1,15 +1,11 @@
-# SVRPhysicalDoors 0.1.44 Beta — source
+# SVRPhysicalDoors 0.1.48 Beta â€” source
 
-Source matching the 0.1.44 Beta runtime archive. This repository is for code review and development; it is not an installable mod.
+Source matching the 0.1.48 Beta runtime archive. Install the separate mod ZIP in MO2.
 
-## Changes in 0.1.44
-- Recover door tracking after entering a playable world if the SKSE load notification is missing.
-- Add character support to the Whiterun jail escape grate.
-- Reduce reference scans to four per second in the same cell and log slow scans.
-
-## Previous changes in 0.1.41
-- Leave the Riften market stall door to Interactive Activators VR when active.
-- Validate lock state and the HIGGS hold before dispatching a grab-triggered lockpick request.
+## Changes in 0.1.48
+- Apply the Capital Windhelm Expansion compatibility fix automatically.
+- Retain the opt-in GDOS mechanism handling introduced in 0.1.47.
+- Capital Windhelm Expansion 1.3 CRF records were checked. In-game MGO validation is pending.
 
 ## Layout
 - `SVRPhysicalDoors/`: plugin source, model profiles, supporting headers and policy/math tests.
@@ -40,3 +36,5 @@ The plugin's own graphics compatibility generator has a separate repository.
 ## License and third-party assets
 GPL-3.0-or-later, subject to the included dependency notices and CommonLib exceptions.
 Bethesda mesh/texture rights remain separate from the code license. Third-party game/graphics mods and their DLLs are not relicensed by this repository.
+
+This performance release uses /O2 and precise floating point. See PERFORMANCE-UPDATE.txt for measurements and validation limits.

@@ -1,6 +1,44 @@
-Matching source for SVRPhysicalDoors 0.1.44.
-The SVRPhysicalDoors/ directory contains the exact source snapshot used for the packaged DLL. See its models.generated.h and included policy/math tests.
-CMake build dependencies and upstream licenses are retained from the previous source release; a clean-machine CMake rebuild has not been independently verified.
-The author built the shipped DLL using MSVC 14.51 and CommonLibSSE-NG with VR enabled.
-Historical asset-generation scripts describe earlier asset stages; the base manifest records the actual current shipped assets.
-Optional visual generation is provided separately in SVR Visual Compatibility Generator. No third-party PCVR implementation is included.
+SVRPhysicalDoors 0.1.48 Beta
+
+CAPITAL WINDHELM EXPANSION COMPATIBILITY
+The fix runs automatically with WindhelmSSE.esp. No separate compatibility archive is needed.
+Replace the old SVR Physical Doors installation in MO2 and disable the earlier CWE test overlay if installed.
+Existing visual overlays for 0.1.47 can be kept because the bundled meshes are identical.
+For an affected setup, load the save, change cells once, and check if the three doors still follow you.
+If the issue persists, include the CWE compatibility lines from SVRPhysicalDoors.log.
+The fix was checked against Capital Windhelm Expansion 1.3 CRF records and awaits an in-game MGO test.
+
+CHANGES IN 0.1.46
+Leave the Riften market stall door to Interactive Activators VR when its DLL and ESP are active.
+Recheck lock state and the HIGGS hold before dispatching grab-triggered lockpicking.
+Log whether activation came from opening motion or an explicit grab.
+
+
+REQUIREMENTS
+Skyrim VR 1.4.15, SKSEVR 2.0.12, HIGGS and its dependencies, VR Address Library for SKSEVR, Microsoft Visual C++ x64 runtime. MCM requires SkyUI VR and MCM Helper VR. Physical Collision VR is optional; supported public API2+ enables the built-in hand integration. No PCVR DLL is bundled. Unsupported API versions use HIGGS grab only.
+
+INSTALL / UPDATE
+Close Skyrim. Replace the previous base mod installation; keep one active SVRPhysicalDoors.dll. Launch through SKSEVR. Source archives are not game installations. Keep your existing MCM settings. Disable stale visual compatibility overlays and regenerate/reinstall a matching overlay after updating base meshes.
+
+CHANGES SINCE 0.1.35
+- Improve physical/native close-state synchronization after manually closing a door, with confirmation/retry.
+- Request native opening when a living NPC presses into an unlocked ordinary physical door.
+- Exclude generated leaves from active-ragdoll body collisions to reduce crushing/clutter damage; character-controller capsule collision is retained.
+- Restore hand pass-through for selected barred jail/cage doors while retaining grab interaction and body blocking.
+- Add physical support for the floor escape hatch in the Whiterun jail cell.
+- Correct the horizontal hinges of four weapon display cases (upward opening, 0–90 degrees).
+- Add gravity-assisted closing, upper stops and closing-rebound capture for display-case lids.
+- Reduce teleport activation threshold to 12 degrees.
+- Improve reference tracking after load/base swaps; add reference/position and close-state diagnostics.
+
+VISUAL COMPATIBILITY
+The base archive includes vanilla-derived physical models and no SMIM/PBR graphics assets. Pure texture replacements on existing paths can apply. For SMIM/PBR geometry/material replacements, use the separate SVR Visual Compatibility Generator 0.3 or later. It requires your installed donor graphics meshes (PGPatcher output for True PBR). Physics itself does not require SMIM, PBR or the generator.
+
+VALIDATION AND LIMITS
+DLL and assets match the author's installed base mod. Automated logic/runtime-query and NIF loading checks passed during development. The author confirmed the generated SMIM/PBR visual overlay and corrected barrel lids. Recent NPC, hatch and gravity changes have not all received individual in-headset confirmation. Floating/misplaced-door reports on other modlists are still under investigation. The specific Lakeview Manor cellar hatch has not been verified. NPC changes are not a guarantee for scripted/locked doors or arbitrary AI/physics overhauls. Public-API PCVR hand interaction has not been headset-tested on an unmodified PCVR setup.
+
+Logs: Documents/My Games/Skyrim VR/SKSE/SVRPhysicalDoors.log
+Matching source and dependency notices are supplied separately.
+
+Whiterun jail escape grate
+The grate retains its original lock. Grab the unlocked leaf and lower it into the shaft. Its dedicated floor collision is separate from the visible moving leaf. Older visual patches for this one mesh will not apply.

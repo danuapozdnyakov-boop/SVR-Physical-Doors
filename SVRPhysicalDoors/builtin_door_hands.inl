@@ -16,6 +16,7 @@ static void restoreBuiltinHands(){
 }
 static void sampleBuiltinHands(){
  if(!builtinDoorHands)return;
+ CallbackSample sample{handSampleSamples};
  auto snapshot=std::make_shared<BuiltinPalms>();auto api=HiggsAPI::g_higgs;auto player=RE::PlayerCharacter::GetSingleton();
  if(api && player && gameReady.load() && !menuSuspended.load())for(unsigned i=0;i<2;++i){
   const bool previousClaim=builtinClaimed[i];builtinClaimed[i]=false;
@@ -46,6 +47,7 @@ static void sampleBuiltinHands(){
 }
 static void applyBuiltinHands(){
  if(!builtinDoorHands)return;
+ CallbackSample sample{handApplySamples};
  auto player=RE::PlayerCharacter::GetSingleton();auto api=HiggsAPI::g_higgs;if(!player || !api)return;
  auto snapshot=builtinPalms.load();auto cell=player->GetParentCell();auto world=cell?cell->GetbhkWorld():nullptr;
  if(!world || !gameReady.load() || menuSuspended.load()){for(auto& h:builtinHistory)h.valid=false;return;}

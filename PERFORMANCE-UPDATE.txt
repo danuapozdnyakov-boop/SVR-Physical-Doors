@@ -1,0 +1,17 @@
+SVRPhysicalDoors 0.1.46 Beta - performance update
+
+- Built with MSVC /O2 (default precise floating point; no fast-math).
+- Skip collision-policy snapshot access for unrelated partner layers; keep collision decisions and priority.
+- Reuse immutable collision/contact snapshots until their input changes; handle reset and body replacement.
+- Indexed tracked-reference state reconciliation; retain scene-root and body checks.
+- Read HIGGS selection once per pre-physics callback; avoid unnecessary name copies during discovery.
+- Added cumulative callback timing summaries every 10 seconds (average/peak milliseconds).
+
+No changes to interaction distances, physics callback cadence, hinge/latch tuning, model profiles or MCM defaults.
+25 automated C++ tests passed, including 2,359,296 old/new collision-policy comparisons.
+The standalone unrelated-pair microbenchmark improved from about 42ms to 13ms per million callbacks. This is NOT a headset FPS measurement.
+Runtime acceptance tested for Skyrim VR 1.4.15.0/1; editor and flat Skyrim rejected.
+In-game validation remains necessary. Test city movement, push/grab/release, latches, NPC passage, teleport doors, containers and floor hatch.
+Logs: Documents/My Games/Skyrim VR/SKSE/SVRPhysicalDoors.log
+Timing summaries are cumulative since launch, include callback lock waits, and do not measure the full Havok solver or GPU.
+Back up the installed DLL before upgrading; restore it for a direct before/after comparison.

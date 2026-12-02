@@ -1,16 +1,16 @@
 {
-  "version": "0.1.44",
-  "archive": "SVRPhysicalDoors-0.1.44-beta.zip",
-  "archive_sha256": "b794fec8af7cf7df986a8a3a032f4e733943338d406aca7f9a5af039653f74b8",
-  "dll_sha256": "a7005d7520a32bd8c0b68211cc2635bdb4e09a0d5adfb1d60ec8d66be8de3a8d",
+  "version": "0.1.48",
+  "archive": "SVRPhysicalDoors-0.1.48-beta.zip",
+  "archive_sha256": "2e0469310825f3cb2645a0a396b8e1195b007a03cb915b86aacf367161cb6700",
+  "dll_sha256": "557a6d120d7264e7ac9b76ded516294ee9bac80e0e87d3fa3dc89f803a9eed99",
   "meshes": 168,
   "PBR_in_base": false,
   "payload": {
-    "CHANGELOG.txt": "863127e39462b831284b236c5d11ccbfd21ad701f0f945914fbf127690de298e",
+    "CHANGELOG.txt": "24e26cf18de30257dee67ace72f4df9077a6000d4e7bf561c650c98db9eeaab2",
     "COPYING.txt": "f817886ee6bb65ed3098a7987b1e9781653d15c71f85589ce0d2af663c66d373",
     "CREDITS.txt": "0192454ec8ce30415871b90ba0394364a439dea8b572da884d5857d542a1ea80",
     "EXCEPTIONS.md": "649272d176502ce31cd1314810f4b27035bf08417b4f09c6a2971d13ea4a7aba",
-    "README.txt": "4aab3773501528f18c26434f7b571778a5665d9e7e1930d7ad1ae685ba9910f0",
+    "README.txt": "c460a390ac7322b655e861be73918d6e6a2ed50ffc952cf69c87238d7d4bd7cc",
     "SVRPhysicalDoors.esp": "468c402f75fab7af9be2601cdfbf3c18d930479d091c9621a8bece11b35726f8",
     "Interface\\Translations\\SVRPhysicalDoors_ENGLISH.txt": "463bfc9e73614123c19f78990ad7b597f66e025b26a57ef106bdb54bba471a3a",
     "Interface\\Translations\\SVRPhysicalDoors_RUSSIAN.txt": "151758040ed6cad727d8b6e4d16c490ea443638f6f7260f7daabee8fc01a5066",
@@ -184,7 +184,8 @@
     "meshes\\svrphysicaldoorsg110\\dungeons\\ship\\katariah\\shipkatariahdoorload01.nif": "76213c412f760b6c09d1ac98fdd831b5516a0b9cfa1add4d1e41c89867b66ae0",
     "meshes\\svrphysicaldoorsg110\\dungeons\\ship\\questitems\\shipanchorchain01.nif": "055ac36c816e9c763482163ba4f267bc173f824019676b6e27a6be34e9e3c726",
     "meshes\\svrphysicaldoorsg110\\_byoh\\architecture\\byohhouse\\byohwrdoorload01.nif": "0546cf0d500ec347025649721f133c0beebff4f17936cdfd7c84cb88cae893b4",
-    "SKSE\\Plugins\\SVRPhysicalDoors.dll": "a7005d7520a32bd8c0b68211cc2635bdb4e09a0d5adfb1d60ec8d66be8de3a8d",
-    "SKSE\\Plugins\\SVRPhysicalDoors.ini": "35eb3a974ca77c08b382e4a2f558003137acebd8fd96b4bc3db7abe388d9acff"
+    "SKSE\\Plugins\\SVRPhysicalDoors.dll": "557a6d120d7264e7ac9b76ded516294ee9bac80e0e87d3fa3dc89f803a9eed99",
+    "SKSE\\Plugins\\SVRPhysicalDoors.ini": "35eb3a974ca77c08b382e4a2f558003137acebd8fd96b4bc3db7abe388d9acff",
+    "PERFORMANCE-UPDATE.txt": "5c57ab042943ae2b685c3dd8094551955dbffef53762f84a253806ebc8b4c493"
   }
 }

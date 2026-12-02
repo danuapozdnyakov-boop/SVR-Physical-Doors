@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.24)
-project(SVRPhysicalDoorsRelease VERSION 0.1.44 LANGUAGES CXX C RC)
+project(SVRPhysicalDoorsRelease VERSION 0.1.48 LANGUAGES CXX C RC)
 set(CMAKE_CXX_STANDARD 23)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
 set(CMAKE_MSVC_RUNTIME_LIBRARY "MultiThreaded$<$<CONFIG:Debug>:Debug>DLL")
@@ -39,3 +39,6 @@ endforeach()
 foreach(target PCVRFmt PCVRLog CommonLibVR SVRPhysicalDoors)
   target_compile_options(${target} PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/utf-8> $<$<COMPILE_LANGUAGE:CXX>:/permissive-> $<$<COMPILE_LANGUAGE:CXX>:/Zc:preprocessor> $<$<COMPILE_LANGUAGE:CXX>:/Zc:__cplusplus> $<$<COMPILE_LANGUAGE:CXX>:/EHsc>)
 endforeach()
+
+# Runtime release builds must retain optimization and precise FP behavior.
+target_compile_options(SVRPhysicalDoors PRIVATE $<$<CONFIG:Release>:/O2> $<$<CONFIG:Release>:/fp:precise>)
