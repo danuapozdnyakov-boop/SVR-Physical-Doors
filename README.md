@@ -1,6 +1,13 @@
-# SVRPhysicalDoors 0.1.48 Beta — source
+# SVRPhysicalDoors 0.1.49 Beta — source
 
-Source matching the 0.1.48 Beta runtime archive. Install the separate mod ZIP in MO2.
+Source matching the 0.1.49 Beta runtime archive. Install the separate mod ZIP in MO2.
+
+## Changes in 0.1.49
+- Leave Nchardak scripted watergate seals and the dedicated nameless door base on native models and animation.
+- Limit physical tracking to the active interior or attached cells in the active worldspace.
+- Scan the player's room directly and recover from stale menu suspension.
+- Discard stale query groups, verify replaced leaf/anchor identity, and skip palm bookkeeping for wall and terrain contacts.
+- Checked Dragonborn records and passed 22 automated test programs. In-game verification is pending.
 
 ## Changes in 0.1.48
 - Apply the Capital Windhelm Expansion compatibility fix automatically.

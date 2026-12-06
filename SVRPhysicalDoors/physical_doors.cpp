@@ -15,6 +15,7 @@
 #include "contact_policy.h"
 #include "callback_samples.h"
 #include "snapshot_cache.h"
+#include "door_exterior_cell.h"
 static CallbackSamples physicsSamples,anchorSamples,updateSamples,selectionSamples,handSampleSamples,handApplySamples;
 #include "hinge_projection.h"
 #include "interaction_policy.h"
@@ -135,11 +136,21 @@ using BuiltinPalms=std::array<BuiltinPalm,2>;
 static std::atomic<std::shared_ptr<const BuiltinPalms>> builtinPalms{std::make_shared<const BuiltinPalms>()};
 static std::atomic_uint64_t disabledDoorContacts=0;
 static std::unordered_map<RE::hkpRigidBody*,std::uint32_t> registeredContacts;
+static void ignoreDoorContact(const RE::hkpContactPointEvent& event){
+ event.contactPointProperties->flags.set(RE::hkContactPointMaterial::Flag::kIsDisabled);
+ if(event.contactMgr)event.contactMgr->contactPointCallbackDelay=0;
+ disabledDoorContacts.fetch_add(1,std::memory_order_relaxed);
+}
 struct DoorContactListener final:RE::hkpContactListener{
  void ContactPointCallback(const RE::hkpContactPointEvent& e) override{
   const unsigned source=unsigned(e.source);if(source>1 || !e.contactPointProperties)return;
   auto partner=e.bodies[1-source];if(!partner)return;
   const unsigned layer=partner->collidable.broadPhaseHandle.collisionFilterInfo.filter&0x7f;
+  unsigned handIndex=4;
+  for(unsigned i=0;i<4;++i)if(partner==palmBodies[i].load()){handIndex=i%2;break;}
+  // Common wall/terrain case: the same rejection without shared ownership
+  // bookkeeping. Hand identity takes priority over an unusual layer override.
+  if(handIndex==4 && DoorIgnoresPartnerLayer(layer)){ignoreDoorContact(e);return;}
   auto owner=e.bodies[source];auto snapshot=palmContacts.load();auto stateIt=snapshot->find(owner);
   if(stateIt!=snapshot->end() && owner && stateIt->second->uid==owner->uid){
    if(layer==8 || layer==30 || layer==33){
@@ -150,8 +161,6 @@ struct DoorContactListener final:RE::hkpContactListener{
    // Retain the character-controller capsule (30) to block walking.
    if(layer==8 || layer==33){e.contactPointProperties->flags.set(RE::hkContactPointMaterial::Flag::kIsDisabled);return;}
   }
-  unsigned handIndex=4;
-  for(unsigned i=0;i<4;++i)if(partner==palmBodies[i].load()){handIndex=i%2;break;}
   if(handIndex<2){
    if(stateIt!=snapshot->end() && stateIt->second->permeable){e.contactPointProperties->flags.set(RE::hkContactPointMaterial::Flag::kIsDisabled);return;}
    if(!pcvrPresent){e.contactPointProperties->flags.set(RE::hkContactPointMaterial::Flag::kIsDisabled);return;}
@@ -183,13 +192,12 @@ struct DoorContactListener final:RE::hkpContactListener{
      if(dot(delta,delta)>radius*radius){e.contactPointProperties->flags.set(RE::hkContactPointMaterial::Flag::kIsDisabled);return;}
     }
    }
-   auto owner=e.bodies[source];auto contacts=palmContacts.load();auto found=contacts->find(owner);
-   if(found!=contacts->end() && owner && found->second->uid==owner->uid)
+   if(stateIt!=snapshot->end() && owner && stateIt->second->uid==owner->uid)
     {
-     if(found->second->ignoreHands.load()&(1u<<handIndex)){
+     if(stateIt->second->ignoreHands.load()&(1u<<handIndex)){
       e.contactPointProperties->flags.set(RE::hkContactPointMaterial::Flag::kIsDisabled);return;
      }
-     auto& state=*found->second;auto serial=state.prepared.load();
+     auto& state=*stateIt->second;auto serial=state.prepared.load();
      auto previous=state.palmSeen[handIndex].exchange(serial);
      const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
      if(!previous || (previous!=serial && serial!=previous+1))state.palmSince[handIndex].store(now);
@@ -207,9 +215,7 @@ struct DoorContactListener final:RE::hkpContactListener{
   const bool anotherLeaf=own!=registeredContacts.end() && own->second==partner->uid;
   if(!anotherLeaf && !DoorIgnoresPartner(layer,immovable))return;
   // HIGGS uses this same solver flag. No global collision table or other objects are modified.
-  e.contactPointProperties->flags.set(RE::hkContactPointMaterial::Flag::kIsDisabled);
-  if(e.contactMgr)e.contactMgr->contactPointCallbackDelay=0;
-  disabledDoorContacts.fetch_add(1,std::memory_order_relaxed);
+  ignoreDoorContact(e);
  }
 };
 static DoorContactListener doorContacts;
@@ -289,6 +295,8 @@ static PalmResponse TakePalmResponse(Leaf& l,float angle,float speed,bool held){
 }
 struct Door {
  RE::ObjectRefHandle handle;RE::NiAVObject* root=nullptr;std::vector<Leaf> leaves;std::vector<RE::bhkRigidBody*> backings;
+ RE::TESObjectCELL* attachedCell=nullptr;
+ RE::FormID baseId=0;
  RE::bhkRigidBody* floorSupport=nullptr;
  std::uint32_t floorUid=0,floorGroup=0;
  bool floorEnabled=true;
@@ -299,6 +307,8 @@ static std::unordered_set<RE::FormID> supported;
 // Immutable after DataLoaded: a loaded reference keeps the profile assigned to
 // its base form even if another plugin later rewrites TESModel::model.
 static std::unordered_map<RE::FormID,const ModelProfile*> assignedProfiles;
+static std::unordered_set<RE::FormID> nativeQuestDoors;
+static std::unordered_map<std::string_view,const ModelProfile*> physicalProfiles;
 static std::atomic_uint64_t updateTicks=0,physicsTicks=0,discoveryPasses=0;
 static std::mutex stateMutex;
 struct ActivationRequest { RE::ObjectRefHandle handle; bool lockpick; };
@@ -309,6 +319,30 @@ static RE::ObjectRefHandle lastInteraction;
 static std::atomic_bool physicalActivation=false;
 struct HiddenDoor {RE::ObjectRefHandle handle;RE::NiAVObject* root;bool culled;};
 static std::vector<HiddenDoor> hiddenDoors;
+struct DoorScene {
+ RE::TESObjectCELL* interior=nullptr;
+ RE::TESWorldSpace* exterior=nullptr;
+ RE::bhkWorld* world=nullptr;
+ bool operator==(const DoorScene&) const=default;
+};
+static DoorScene trackedScene;
+static DoorScene doorScene(RE::TESObjectCELL* cell){
+ if(!cell)return {};
+ if(cell->IsInteriorCell())return {cell,nullptr,cell->GetbhkWorld()};
+ return {nullptr,cell->GetRuntimeData().worldSpace,cell->GetbhkWorld()};
+}
+static bool belongsToScene(const RE::TESObjectREFR& ref,const DoorScene& scene){
+ auto cell=ref.GetParentCell();
+ if(!cell)return false;
+ if(scene.interior)return cell==scene.interior;
+ return scene.exterior && cell->IsExteriorCell() && cell->GetRuntimeData().worldSpace==scene.exterior;
+}
+static bool doorIsCurrent(const Door& door,const RE::TESObjectREFR& ref,const DoorScene& scene){
+ const auto base=ref.GetBaseObject();
+ return base && base->GetFormID()==door.baseId && !ref.IsDisabled() &&
+        belongsToScene(ref,scene) && ref.Get3D()==door.root &&
+        (scene.interior || (door.attachedCell && door.attachedCell->IsAttached()));
+}
 static void discoveryHeartbeat(const char* source){
  static auto previous=std::chrono::steady_clock::now();auto now=std::chrono::steady_clock::now();
  if(now-previous<std::chrono::seconds(5))return;previous=now;
@@ -329,12 +363,31 @@ static void restoreHidden(){
  for(auto& d:hiddenDoors)if(auto ref=d.handle.get())if(ref->Get3D()==d.root)d.root->SetAppCulled(d.culled);
  hiddenDoors.clear();
 }
+// Clear published query groups as well as handles. Havok can reuse group IDs.
+static void clearDoorFilters(){
+ static const auto emptyGroups=std::make_shared<const std::unordered_set<std::uint32_t>>();
+ static const auto emptyHatches=std::make_shared<const HatchFilters>();
+ static const auto emptyPalms=std::make_shared<const PalmContacts>();
+ leafPickFilters.store(emptyGroups);
+ grilleFilters.store(emptyGroups);
+ portalFilters.store(emptyGroups);
+ hatchFilters.store(emptyHatches);
+ palmContacts.store(emptyPalms);
+}
+static void clearTrackedScene(){
+ restoreHidden();
+ doors.clear();
+ queuedActivation.clear();
+ clearDoorFilters();
+ trackedScene={};
+ discoveryRequested.store(true);
+}
 struct MenuEvents final:RE::BSTEventSink<RE::MenuOpenCloseEvent>{
  RE::BSEventNotifyControl ProcessEvent(const RE::MenuOpenCloseEvent* e,RE::BSTEventSource<RE::MenuOpenCloseEvent>*) override{
   if(!e)return RE::BSEventNotifyControl::kContinue;
   if(e->menuName==RE::LoadingMenu::MENU_NAME){
    std::lock_guard guard(stateMutex);
-   if(e->opening){menuSuspended.store(true);restoreHidden();doors.clear();queuedActivation.clear();leafPickFilters.store(std::make_shared<const std::unordered_set<std::uint32_t>>());}
+   if(e->opening){menuSuspended.store(true);clearTrackedScene();}
    else {menuSuspended.store(false);discoveryRequested.store(true);}
    logFile<<"loading menu="<<e->opening<<"; door tracking reset\n";logFile.flush();
   }else if(e->menuName==RE::LockpickingMenu::MENU_NAME){
@@ -424,11 +477,11 @@ static void repairSelectionLinks(){
  CallbackSample sample{selectionSamples};
  if(!gameReady.load() || menuSuspended.load())return;
  auto player=RE::PlayerCharacter::GetSingleton();auto cell=player?player->GetParentCell():nullptr;
- auto world=cell?cell->GetbhkWorld():nullptr;if(!world)return;
- std::lock_guard guard(stateMutex);if(doors.empty())return;
+ const auto scene=doorScene(cell);auto world=scene.world;if(!world)return;
+ std::lock_guard guard(stateMutex);if(doors.empty() || scene!=trackedScene)return;
  RE::BSWriteLockGuard worldGuard(world->worldLock);
  for(auto& d:doors){
-  auto ref=d.handle.get();if(!ref || !ref->loadedData || ref->loadedData->data3D.get()!=d.root)continue;
+  auto ref=d.handle.get();if(!ref || !doorIsCurrent(d,*ref,scene))continue;
   for(auto& l:d.leaves)if(auto leaf=l.body->GetRigidBody();leaf && leaf->world==world->GetWorld1())repairSelectionLink(l,ref.get());
  }
 }
@@ -461,7 +514,9 @@ static void physics(void* w){
  auto world=static_cast<RE::bhkWorld*>(w);
  static auto previous=std::chrono::steady_clock::now();auto now=std::chrono::steady_clock::now();
  float dt=std::clamp(std::chrono::duration<float>(now-previous).count(),.001f,.03f);previous=now;
- std::lock_guard guard(stateMutex);if(doors.empty())return;
+ auto player=RE::PlayerCharacter::GetSingleton();
+ const auto scene=doorScene(player?player->GetParentCell():nullptr);
+ std::lock_guard guard(stateMutex);if(doors.empty() || scene!=trackedScene || scene.world!=world)return;
  static auto nextThresholdRefresh=std::chrono::steady_clock::time_point{};
  if(now>=nextThresholdRefresh){
  nextThresholdRefresh=now+std::chrono::seconds(1);
@@ -473,9 +528,9 @@ static void physics(void* w){
  auto bodyLeft=api->GetGrabbedRigidBody(true),bodyRight=api->GetGrabbedRigidBody(false);
 
  // Reuse contiguous scratch storage. Published collision snapshots stay immutable.
- static std::vector<std::uint32_t> pickFilters,grilles;
+ static std::vector<std::uint32_t> pickFilters,grilles,portals;
  static std::vector<std::pair<RE::hkpRigidBody*,std::shared_ptr<PalmContactState>>> palmSnapshot;
- pickFilters.clear();grilles.clear();palmSnapshot.clear();
+ pickFilters.clear();grilles.clear();portals.clear();palmSnapshot.clear();
  const auto palmSerial=++palmStep;
  HatchFilters floors;
  std::vector<RE::hkpRigidBody*> refreshFloors;
@@ -484,7 +539,7 @@ static void physics(void* w){
  float palmDt=world->GetWorld1()->dynamicsStepInfo.stepInfo.deltaTime;
  if(!std::isfinite(palmDt) || palmDt<.001f || palmDt>.05f)palmDt=dt;
  for(auto& d:doors){
-  auto ref=d.handle.get();if(!ref || !ref->loadedData || ref->loadedData->data3D.get()!=d.root)continue;
+  auto ref=d.handle.get();if(!ref || !doorIsCurrent(d,*ref,scene))continue;
   bool held=grabbedLeft==ref.get() || grabbedRight==ref.get();
   // A recent NPC animation must not pull a leaf back while the player pushes it.
   // HIGGS grab and bare-hand contact both take precedence over the NPC servo.
@@ -495,9 +550,10 @@ static void physics(void* w){
     if(auto filter=RE::bhkCollisionFilter::GetSingleton()){
      auto& info=backing->collidable.broadPhaseHandle.collisionFilterInfo.filter;
      info=(info&0xffffu)|(filter->GetNewSystemGroup()<<16);
-     auto next=std::make_shared<std::unordered_set<std::uint32_t>>(*portalFilters.load());next->insert(info);portalFilters.store(next,std::memory_order_release);
     }
    }
+   const auto info=backing->collidable.broadPhaseHandle.collisionFilterInfo.filter;
+   if(info>>16)portals.push_back(info);
   }
   d.npcTime=(std::max)(0.f,d.npcTime-dt);d.nativeLatchTime=(std::max)(0.f,d.nativeLatchTime-dt);d.cooldown=(std::max)(0.f,d.cooldown-dt);
   float maxAngle=0,maxSpeed=0;
@@ -662,10 +718,11 @@ static void physics(void* w){
   static REL::Relocation<void(*)(RE::hkpWorld*,RE::hkpEntity*,EntityUpdate,CollectionUpdate)> refresh{REL::Offset(0xAB3110)};
   for(auto floor:refreshFloors)refresh(world->GetWorld1(),floor,EntityUpdate::fullCheck,CollectionUpdate::ignoreShapeCollections);
  }
- static SnapshotCache<std::unordered_set<std::uint32_t>,std::uint32_t> pickCache,grilleCache;
+ static SnapshotCache<std::unordered_set<std::uint32_t>,std::uint32_t> pickCache,grilleCache,portalCache;
  static SnapshotCache<PalmContacts,std::pair<RE::hkpRigidBody*,std::shared_ptr<PalmContactState>>> palmCache;
  pickCache.Publish(pickFilters,leafPickFilters);
  grilleCache.Publish(grilles,grilleFilters);
+ portalCache.Publish(portals,portalFilters);
  palmCache.Publish(palmSnapshot,palmContacts);
  static auto reported=std::chrono::steady_clock::now();
  if(now-reported>std::chrono::seconds(10)){
@@ -693,11 +750,11 @@ static void enforceAnchors(){
  auto api=HiggsAPI::g_higgs;if(!api)return;
  if(!gameReady.load() || menuSuspended.load())return;
  auto player=RE::PlayerCharacter::GetSingleton();auto cell=player?player->GetParentCell():nullptr;
- auto world=cell?cell->GetbhkWorld():nullptr;if(!world)return;
- std::lock_guard guard(stateMutex);if(doors.empty())return;
+ const auto scene=doorScene(cell);auto world=scene.world;if(!world)return;
+ std::lock_guard guard(stateMutex);if(doors.empty() || scene!=trackedScene)return;
  RE::BSWriteLockGuard worldGuard(world->worldLock);
  for(auto& d:doors){
-  auto ref=d.handle.get();if(!ref || !ref->loadedData || ref->loadedData->data3D.get()!=d.root)continue;
+  auto ref=d.handle.get();if(!ref || !doorIsCurrent(d,*ref,scene))continue;
   for(auto& l:d.leaves){
    auto leaf=l.body->GetRigidBody(),anchor=l.anchor->GetRigidBody();
    if(!l.profile || !l.poseInitialized || !leaf || !anchor || leaf->uid!=l.poseUid || leaf->world!=world->GetWorld1() || anchor->world!=leaf->world)continue;
@@ -779,9 +836,39 @@ static bool nativeGdosDoor(const ModelProfile& model){
   return door.enabled && std::string_view(model.original)==door.model;
  });
 }
+static bool scriptedWaterGate(const ModelProfile& model){
+ return std::string_view(model.original)=="dlc02\\dungeons\\dwemer\\animated\\dlc2dwemerwatergate\\dlc2dwemerwatergate.nif";
+}
 static bool delegatedDoor(const ModelProfile& model){
- return nativeGdosDoor(model) ||
+ return scriptedWaterGate(model) || nativeGdosDoor(model) ||
   (activatorsOwnRiftenStall && std::string_view(model.original)=="architecture\\riften\\rtmarketstalldoor01.nif");
+}
+using ExteriorCells=std::unordered_map<std::uint64_t,RE::TESObjectCELL*>;
+static ExteriorCells attachedExteriorCells(RE::TES& tes,const DoorScene& scene){
+ ExteriorCells result;
+ auto grid=tes.gridCells;
+ if(!scene.exterior || !grid || !grid->cells)return result;
+ for(std::uint32_t x=0;x<grid->length;++x)for(std::uint32_t y=0;y<grid->length;++y){
+  auto cell=grid->GetCell(x,y);
+  if(!cell || !cell->IsAttached() || !cell->IsExteriorCell() ||
+     cell->GetRuntimeData().worldSpace!=scene.exterior)continue;
+  if(auto coords=cell->GetCoordinates())result.emplace(DoorExteriorCellKey(coords->cellX,coords->cellY),cell);
+ }
+ return result;
+}
+static RE::TESObjectCELL* attachedDoorCell(const RE::TESObjectREFR& ref,const DoorScene& scene,const ExteriorCells& cells){
+ if(!belongsToScene(ref,scene) || ref.IsDisabled() || ref.IsDeleted())return nullptr;
+ if(scene.interior)return scene.interior;
+ auto parent=ref.GetParentCell();
+ if(!(parent->GetFormFlags()&RE::TESObjectCELL::RecordFlags::kPersistent))
+  return parent->IsAttached()?parent:nullptr;
+ // Persistent world cells may own far-away references. Their coordinates,
+ // not the persistence cell's attachment, identify the actual loaded cell.
+ const auto& position=ref.GetPosition();
+ const auto key=DoorExteriorPositionCellKey(position.x,position.y);
+ if(!key)return nullptr;
+ auto found=cells.find(*key);
+ return found==cells.end()?nullptr:found->second;
 }
 static void update(){
  CallbackSample updateSample{updateSamples};
@@ -806,17 +893,18 @@ static void update(){
  auto tes=RE::TES::GetSingleton();
  auto ui=RE::UI::GetSingleton();
  auto cell=player?player->GetParentCell():nullptr;
+ const auto scene=doorScene(cell);
  static RE::TESObjectCELL* observedCell=nullptr;
  static unsigned stableFrames=0;
- if(menuSuspended.load() || !tes || !ui || ui->GameIsPaused() ||
+ if(!tes || !ui || ui->GameIsPaused() ||
     ui->IsMenuOpen(RE::MainMenu::MENU_NAME) || ui->IsMenuOpen(RE::LoadingMenu::MENU_NAME) ||
-    !cell || !player->Get3D()){
+    ui->IsMenuOpen(RE::LockpickingMenu::MENU_NAME) || !scene.world || !player->Get3D()){
   observedCell=nullptr;
   stableFrames=0;
   return;
  }
  if(!gameReady.load()){
-  auto world=cell->GetbhkWorld();
+  auto world=scene.world;
   if(!world || !world->GetWorld1()){
    observedCell=nullptr;
    stableFrames=0;
@@ -837,9 +925,15 @@ static void update(){
  stableFrames=0;
  std::vector<ActivationRequest> activate;
  std::vector<RE::ObjectRefHandle> close,npcOpen;
+ const auto api=HiggsAPI::g_higgs;
+ const auto grabbedLeft=api?api->GetGrabbedObject(true):nullptr;
+ const auto grabbedRight=api?api->GetGrabbedObject(false):nullptr;
  {
-  std::lock_guard guard(stateMutex);activate.swap(queuedActivation);
-  for(auto& d:doors)if(auto ref=d.handle.get();ref && ref->Get3D()==d.root){
+  std::lock_guard guard(stateMutex);
+  const bool resumed=menuSuspended.exchange(false);
+  if(resumed || scene!=trackedScene){clearTrackedScene();trackedScene=scene;}
+  activate.swap(queuedActivation);
+  for(auto& d:doors)if(auto ref=d.handle.get();ref && doorIsCurrent(d,*ref,scene)){
    int state=int(RE::BGSOpenCloseForm::GetOpenState(ref.get()));
    d.locked=ref->IsLocked() || (ref->IsActivationBlocked() && state!=1 && state!=2);
    if(NativeDoorTransition(d.teleport,d.state,state,d.activated)){
@@ -850,8 +944,7 @@ static void update(){
    bool npcContact=false;
    for(auto& l:d.leaves)if(l.palm){auto id=l.palm->actorContact.exchange(0);if(id){auto actor=RE::TESForm::LookupByID<RE::Actor>(id);npcContact|=actor && !actor->IsDead() && actor->Get3D() && actor->GetParentCell()==ref->GetParentCell();}}
    float angle=0;for(auto& l:d.leaves)angle=(std::max)(angle,std::abs(l.angle));
-   auto api=HiggsAPI::g_higgs;
-   bool held=api && (api->GetGrabbedObject(true)==ref.get() || api->GetGrabbedObject(false)==ref.get());
+   bool held=grabbedLeft==ref.get() || grabbedRight==ref.get();
    if(npcContact && !d.floorSupport && !d.teleport && !d.locked && !held && d.npcTime<=0){npcOpen.push_back(d.handle);d.npcTime=3;d.nativeLatchTime=3;for(auto& l:d.leaves)l.latch.latched=false;}
    bool latched=!d.leaves.empty() && std::all_of(d.leaves.begin(),d.leaves.end(),[](const Leaf& l){return l.poseInitialized && l.latch.latched;});
    const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
@@ -881,7 +974,8 @@ static void update(){
  }
  // Engine activation and lockpick/teleport actions run outside the physics world lock.
  for(const auto& request:activate)if(auto ref=request.handle.get()){
-  if(!ref->Get3D() || ref->IsLocked()!=request.lockpick)continue;
+  if(menuSuspended.load() || doorScene(player->GetParentCell())!=scene)break;
+  if(!belongsToScene(*ref,scene) || !ref->Get3D() || ref->IsLocked()!=request.lockpick)continue;
   if(request.lockpick){
    auto api=HiggsAPI::g_higgs;
    if(!api || (api->GetGrabbedObject(true)!=ref.get() && api->GetGrabbedObject(false)!=ref.get()))continue;
@@ -906,27 +1000,34 @@ static void update(){
  static auto nextDiscovery=std::chrono::steady_clock::time_point{};
  static RE::FormID lastCellId=0;
  const auto discoveryStart=std::chrono::steady_clock::now();
- const auto cellId=player->GetParentCell()->GetFormID();
+ if(menuSuspended.load() || player->GetParentCell()!=cell)return;
+ const auto cellId=cell->GetFormID();
  const bool forcedDiscovery=discoveryRequested.exchange(false);
  if(!forcedDiscovery && cellId==lastCellId && discoveryStart<nextDiscovery)return;
  lastCellId=cellId;
  nextDiscovery=discoveryStart+std::chrono::milliseconds(250);
  std::vector<Door> discovered;
+ const auto exteriorCells=attachedExteriorCells(*tes,scene);
  ++discoveryPasses;unsigned visited=0,missingPairs=0;
  phase.store("update: discovering doors");
- tes->ForEachReference([&](RE::TESObjectREFR* ref){
+ auto visitDoor=[&](RE::TESObjectREFR* ref){
   auto base=ref?ref->GetBaseObject():nullptr;
-  if(!base || !base->As<RE::TESObjectDOOR>() || !ref->loadedData || !ref->loadedData->data3D)return RE::BSContainer::ForEachResult::kContinue;
+  if(!base || !ref->loadedData || !ref->loadedData->data3D)return RE::BSContainer::ForEachResult::kContinue;
+  auto door=base->As<RE::TESObjectDOOR>();
+  const auto baseId=base->GetFormID();
+  if(!door || nativeQuestDoors.contains(baseId))return RE::BSContainer::ForEachResult::kContinue;
   // A runtime base/model swap can occur after DataLoaded (BOS and similar).
   // Recognize only our exact generated paths, never guess from a filename suffix.
-  auto assigned=AssignedDoorProfile(assignedProfiles,base->GetFormID());
+  auto assigned=AssignedDoorProfile(assignedProfiles,baseId);
   if(!assigned){
-   auto door=base->As<RE::TESObjectDOOR>();
    auto name=NormalizeDoorModel(door->GetModel()?door->GetModel():"");
-   for(const auto& model:MODELS)if(name==model.physical){assigned=&model;break;}
+   if(auto found=physicalProfiles.find(name);found!=physicalProfiles.end())assigned=found->second;
   }
   if(!assigned || delegatedDoor(*assigned))return RE::BSContainer::ForEachResult::kContinue;
+  auto attached=attachedDoorCell(*ref,scene,exteriorCells);
+  if(!attached)return RE::BSContainer::ForEachResult::kContinue;
   Door d;d.handle=ref->GetHandle();d.root=ref->loadedData->data3D.get();d.locked=ref->IsLocked() || ref->IsActivationBlocked();
+  d.baseId=baseId;d.attachedCell=attached;
   d.teleport=ref->extraList.GetByType<RE::ExtraTeleport>()!=nullptr;
   ++visited;
   if(assigned){
@@ -941,7 +1042,9 @@ static void update(){
    logFile<<"door missing generated leaf/anchor pair ref="<<std::hex<<ref->GetFormID()<<std::dec<<" base="<<std::hex<<base->GetFormID()<<std::dec<<" model="<<(door&&door->GetModel()?door->GetModel():"<null>")<<'\n';logFile.flush();
   }
   return RE::BSContainer::ForEachResult::kContinue;
- });
+ };
+ if(scene.interior)scene.interior->ForEachReference(visitDoor);
+ else tes->ForEachReference(visitDoor);
  const auto scanTime=std::chrono::steady_clock::now()-discoveryStart;
  static auto lastSlowScan=std::chrono::steady_clock::time_point{};
  if(scanTime>=std::chrono::milliseconds(2) && discoveryStart-lastSlowScan>=std::chrono::seconds(5)){
@@ -951,28 +1054,41 @@ static void update(){
          <<" tracked="<<discovered.size()<<'\n';
  }
  std::lock_guard guard(stateMutex);
+ if(menuSuspended.load() || trackedScene!=scene)return;
  std::unordered_map<RE::FormID,Door*> trackedById;
  trackedById.reserve(doors.size());
  for(auto& old:doors)if(auto ref=old.handle.get())trackedById.emplace(ref->GetFormID(),&old);
+ std::unordered_set<RE::FormID> seen;
+ seen.reserve(discovered.size());
  for(auto& d:discovered){
   auto ref=d.handle.get();if(!ref)continue;
-  auto found=trackedById.find(ref->GetFormID());if(found==trackedById.end())continue;
-  auto& old=*found->second;if(old.root!=d.root)continue;
+  const auto id=ref->GetFormID();seen.insert(id);
+  auto found=trackedById.find(id);
+  if(found==trackedById.end() || found->second->root!=d.root || found->second->baseId!=d.baseId ||
+     found->second->attachedCell!=d.attachedCell){
+   logFile<<"track ref="<<std::hex<<id<<" base="<<d.baseId<<std::dec<<" leaves="<<d.leaves.size()<<" position="<<ref->GetPositionX()<<","<<ref->GetPositionY()<<","<<ref->GetPositionZ()<<'\n';
+   continue;
+  }
+  auto& old=*found->second;
   d.closeRetryUntil=old.closeRetryUntil;d.state=old.state;d.npcTime=old.npcTime;d.nativeLatchTime=old.nativeLatchTime;d.cooldown=old.cooldown;d.activated=old.activated;d.closedTime=old.closedTime;
   if(d.floorSupport==old.floorSupport){d.floorUid=old.floorUid;d.floorGroup=old.floorGroup;d.floorEnabled=old.floorEnabled;}
-  for(auto& leaf:d.leaves)for(auto& previous:old.leaves)if(leaf.body==previous.body){leaf.lid=previous.lid;leaf.latch=previous.latch;leaf.pickGroup=previous.pickGroup;leaf.poseUid=previous.poseUid;leaf.poseInitialized=previous.poseInitialized;leaf.angle=previous.angle;leaf.commandedSpeed=previous.commandedSpeed;leaf.contactBody=previous.contactBody;leaf.contactUid=previous.contactUid;leaf.tunedUid=previous.tunedUid;leaf.tunedRevision=previous.tunedRevision;leaf.momentum=previous.momentum;leaf.palm=previous.palm;break;}
+  for(auto& leaf:d.leaves)for(auto& previous:old.leaves)if(leaf.body==previous.body && leaf.anchor==previous.anchor && leaf.node==previous.node && leaf.anchorNode==previous.anchorNode && leaf.shadow==previous.shadow && leaf.profile==previous.profile){leaf.lid=previous.lid;leaf.latch=previous.latch;leaf.pickGroup=previous.pickGroup;leaf.poseUid=previous.poseUid;leaf.poseInitialized=previous.poseInitialized;leaf.angle=previous.angle;leaf.commandedSpeed=previous.commandedSpeed;leaf.contactBody=previous.contactBody;leaf.contactUid=previous.contactUid;leaf.tunedUid=previous.tunedUid;leaf.tunedRevision=previous.tunedRevision;leaf.momentum=previous.momentum;leaf.palm=previous.palm;break;}
  }
- if(discovered.size()!=doors.size() || discoveryPasses.load()%300==1){logFile<<"door discovery visited="<<visited<<" missing="<<missingPairs<<"; loaded physical doors="<<discovered.size()<<'\n';logFile.flush();}
- // Loaded persistent references can temporarily fall outside the TES iteration.
- // Do not abandon their dynamic leaves while the same scene root remains loaded.
+ const auto scanned=discovered.size();
+ // Keep a missed persistent reference only while its actual cell and root
+ // are still the same. A root can survive after the exterior cell detaches.
  for(auto& old:doors){
   auto ref=old.handle.get();
-  if(!ref || !ref->loadedData || ref->loadedData->data3D.get()!=old.root)continue;
-  if(std::none_of(discovered.begin(),discovered.end(),[&](const Door& d){return d.handle==old.handle;}))discovered.push_back(std::move(old));
+  if(!ref || seen.contains(ref->GetFormID()) || !(ref->GetFormFlags()&RE::TESObjectREFR::RecordFlags::kPersistent) ||
+     ref->Get3D()!=old.root || attachedDoorCell(*ref,scene,exteriorCells)!=old.attachedCell)continue;
+  auto base=ref->GetBaseObject();
+  if(base && base->GetFormID()==old.baseId)discovered.push_back(std::move(old));
  }
- for(auto& d:discovered)if(std::none_of(doors.begin(),doors.end(),[&](const Door& old){return d.handle==old.handle && d.root==old.root;})){
-  if(auto ref=d.handle.get())logFile<<"track ref="<<std::hex<<ref->GetFormID()<<" base="<<ref->GetBaseObject()->GetFormID()<<std::dec<<" leaves="<<d.leaves.size()<<" position="<<ref->GetPositionX()<<","<<ref->GetPositionY()<<","<<ref->GetPositionZ()<<'\n';
+ if(discovered.size()!=doors.size() || discoveryPasses.load()%300==1){
+  logFile<<"door discovery visited="<<visited<<" missing="<<missingPairs<<" scanned="<<scanned
+         <<"; loaded physical doors="<<discovered.size()<<'\n';logFile.flush();
  }
+ if(discovered.empty() && !doors.empty())clearDoorFilters();
  doors=std::move(discovered);
  phase.store("idle after update");
 }
@@ -1061,6 +1177,13 @@ static void install(){
  if(!api || !data){logFile<<"HIGGS or data handler unavailable; no models changed\n";logFile.flush();return;}
  loadSettings();
  loadNativeGdosDoors();
+ // These bases are specific to Nchardak. The seals animate in Papyrus,
+ // alongside a dedicated nameless door base used by the same dungeon.
+ for(const RE::FormID local:{0x01D4BCu,0x01C686u}){
+  if(auto door=data->LookupForm<RE::TESObjectDOOR>(local,"Dragonborn.esm"))
+   nativeQuestDoors.insert(door->GetFormID());
+ }
+ for(const auto& model:MODELS)physicalProfiles.emplace(model.physical,&model);
  activatorsOwnRiftenStall=GetModuleHandleW(L"InteractiveActivatorsVR.dll") &&
   (data->LookupLoadedModByName("InteractiveActivatorsVR.esp") ||
    data->LookupLoadedLightModByName("InteractiveActivatorsVR.esp"));
@@ -1071,7 +1194,13 @@ static void install(){
  logFile<<"player capsule threshold="<<capsuleMassThreshold<<"; scalar mass floor on ordinary AND teleport doors; rotational inertia preserved\n";logFile.flush();
  for(auto door:data->GetFormArray<RE::TESObjectDOOR>()){
   if(!door)continue;std::string name=NormalizeDoorModel(door->GetModel()?door->GetModel():"");
-  for(const auto& model:MODELS)if(DoorModelMatches(name,model.original,model.physical)){
+  for(const auto& model:MODELS)if(name==model.original || name==model.physical){
+   if(nativeQuestDoors.contains(door->GetFormID()) || scriptedWaterGate(model)){
+    nativeQuestDoors.insert(door->GetFormID());
+    if(name==model.physical)door->SetModel(model.original);
+    logFile<<"native quest door: Nchardak base="<<std::hex<<door->GetFormID()<<std::dec<<'\n';
+    break;
+   }
    if(delegatedDoor(model)){
     if(nativeGdosDoor(model) && name==model.physical)door->SetModel(model.original);
     break;
@@ -1103,11 +1232,11 @@ static void install(){
  logFile<<"PCVR hand-ray bridge="<<(pcvrHandRayGroup!=nullptr || pcvrHandRayGetter!=nullptr)<<"; stack walking disabled\n";
  api->AddPreVrikPreHiggsCallback(restoreBuiltinHands);api->AddPostVrikPreHiggsCallback(sampleBuiltinHands);
  api->AddPostVrikPreHiggsCallback(repairSelectionLinks);api->AddCollisionFilterComparisonCallback(comparePortal);api->AddPrePhysicsStepCallback(physics);api->AddPostVrikPostHiggsCallback(update);api->AddPostVrikPostHiggsCallback(enforceAnchors);api->AddPostVrikPostHiggsCallback(applyBuiltinHands);api->AddGrabbedCallback(grabbed);api->AddDroppedCallback(dropped);api->AddPostVrikPostHiggsCallback(suppressDoorHighlight);
- logFile<<"G1.48 CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
+ logFile<<"G1.49 native Nchardak quest gates; scoped scene tracking; CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
  phase.store("waiting for save load / native model loading");
 }
 SKSE_EXPORT constinit SKSE::PluginDeclaration SKSEPlugin_Version({
- .Version=REL::Version{0,1,48,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
+ .Version=REL::Version{0,1,49,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
  .StructCompatibility=SKSE::StructCompatibility::Dependent,
  .RuntimeCompatibility={REL::Version{1,4,15,0},REL::Version{1,4,15,1}},.MinimumSKSEVersion=REL::Version{0,0,0,0}
 });
@@ -1126,7 +1255,7 @@ SKSE_PLUGIN_LOAD(const SKSE::LoadInterface* skse){
   if(m->type==SKSE::MessagingInterface::kDataLoaded)install();
   else if(m->type==SKSE::MessagingInterface::kPreLoadGame || m->type==SKSE::MessagingInterface::kNewGame){
    gameReady.store(false); discoveryRequested.store(true);
-   std::lock_guard lock(stateMutex);restoreHidden();doors.clear();queuedActivation.clear();leafPickFilters.store(std::make_shared<const std::unordered_set<std::uint32_t>>());menuSuspended.store(false);
+   std::lock_guard lock(stateMutex);clearTrackedScene();menuSuspended.store(false);
    if(m->type==SKSE::MessagingInterface::kNewGame)gameReady.store(true);
   }else if(m->type==SKSE::MessagingInterface::kPostLoadGame){
    // SKSE dispatches the boolean as (void*)0 or (void*)1, not a pointer to a bool.

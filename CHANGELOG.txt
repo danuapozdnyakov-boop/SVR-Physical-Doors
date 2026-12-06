@@ -1,3 +1,10 @@
+0.1.49 Beta
+- Leave Nchardak scripted watergate seals and the dedicated nameless door base on native models and animation.
+- Limit physical tracking to the active interior or attached cells in the active worldspace.
+- Scan the player's room directly and recover from stale menu suspension.
+- Discard stale query groups, verify replaced leaf/anchor identity, and skip palm bookkeeping for wall and terrain contacts.
+- Checked Dragonborn records and passed 22 automated test programs. In-game verification is pending.
+
 0.1.48 Beta
 - Apply a targeted Capital Windhelm Expansion compatibility fix when WindhelmSSE.esp is loaded.
 - Clear Is Full LOD on the validated exterior references for Old Temple of Talos, The Bakeshop Valand, and Audmund's Axes.

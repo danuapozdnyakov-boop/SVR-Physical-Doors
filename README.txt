@@ -1,4 +1,10 @@
-SVRPhysicalDoors 0.1.48 Beta
+SVRPhysicalDoors 0.1.49 Beta
+
+QUEST AND SCENE COMPATIBILITY
+Nchardak scripted seals use native models and animation.
+Test in game by entering and leaving Belethor's shop, crossing city cells, and operating the scripted seals in Nchardak.
+In-game quest progression and third-party modlists still require verification.
+
 
 CAPITAL WINDHELM EXPANSION COMPATIBILITY
 The fix runs automatically with WindhelmSSE.esp. No separate compatibility archive is needed.

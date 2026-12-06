@@ -34,8 +34,11 @@ static void sampleBuiltinHands(){
   // Borrow only an EMPTY hand near our own doors. The two-frame public API
   // lease expires automatically; never release or edit another mod's claim.
   bool nearDoor=false;
-  {auto cell=player->GetParentCell();auto world=cell?cell->GetbhkWorld():nullptr;if(!world)continue;
-   std::lock_guard lock(stateMutex);RE::BSReadLockGuard worldGuard(world->worldLock);for(auto& door:doors)for(auto& leaf:door.leaves){if(std::string_view(leaf.profile->leaf).starts_with("SVR_GrabOnly_"))continue;
+  {const auto scene=doorScene(player->GetParentCell());auto world=scene.world;if(!world)continue;
+   std::lock_guard lock(stateMutex);
+   if(scene!=trackedScene){builtinClaimed[i]=false;continue;}
+   RE::BSReadLockGuard worldGuard(world->worldLock);
+   for(auto& door:doors)if(auto ref=door.handle.get();ref && doorIsCurrent(door,*ref,scene))for(auto& leaf:door.leaves){if(!leaf.profile || std::string_view(leaf.profile->leaf).starts_with("SVR_GrabOnly_"))continue;
     auto body=leaf.body?leaf.body->GetRigidBody():nullptr;if(!body || body->world!=world->GetWorld1())continue;
     RE::hkAabb box;leaf.body->GetAabbWorldspace(box);auto lo=read(box.min),hi=read(box.max);const auto p=pose.center;
     if(p.x>=lo.x-.25f && p.x<=hi.x+.25f && p.y>=lo.y-.25f && p.y<=hi.y+.25f && p.z>=lo.z-.25f && p.z<=hi.z+.25f)nearDoor=true;
@@ -49,16 +52,18 @@ static void applyBuiltinHands(){
  if(!builtinDoorHands)return;
  CallbackSample sample{handApplySamples};
  auto player=RE::PlayerCharacter::GetSingleton();auto api=HiggsAPI::g_higgs;if(!player || !api)return;
- auto snapshot=builtinPalms.load();auto cell=player->GetParentCell();auto world=cell?cell->GetbhkWorld():nullptr;
+ auto snapshot=builtinPalms.load();const auto scene=doorScene(player->GetParentCell());auto world=scene.world;
  if(!world || !gameReady.load() || menuSuspended.load()){for(auto& h:builtinHistory)h.valid=false;return;}
  auto corrected=std::make_shared<BuiltinPalms>(*snapshot);
- std::lock_guard lock(stateMutex);RE::BSReadLockGuard worldGuard(world->worldLock);
+ std::lock_guard lock(stateMutex);
+ if(scene!=trackedScene || doors.empty()){for(auto& h:builtinHistory)h.valid=false;return;}
+ RE::BSReadLockGuard worldGuard(world->worldLock);
  for(unsigned i=0;i<2;++i){auto& history=builtinHistory[i];const auto& pose=(*snapshot)[i];auto root=player->Get3D(true);
   if(!pose.valid || api->IsHoldingObject(i!=0) || api->IsTwoHanding()){history.valid=false;continue;}
   V target=pose.center,start=history.valid&&history.root==root?history.safe:target;
   auto jump=add(target,scale(start,-1));if(dot(jump,jump)>2.25f)start=target;
   V safe=target;
-  for(auto& door:doors)for(auto& leaf:door.leaves){if(std::string_view(leaf.profile->leaf).starts_with("SVR_GrabOnly_"))continue;auto body=leaf.body?leaf.body->GetRigidBody():nullptr;
+  for(auto& door:doors)if(auto ref=door.handle.get();ref && doorIsCurrent(door,*ref,scene))for(auto& leaf:door.leaves){if(!leaf.profile || std::string_view(leaf.profile->leaf).starts_with("SVR_GrabOnly_"))continue;auto body=leaf.body?leaf.body->GetRigidBody():nullptr;
    if(!body || body->world!=world->GetWorld1() || !body->collidable.shape)continue;
    if(leaf.palm && (leaf.palm->ignoreHands.load()&(1u<<i)))continue;
    const auto& t=body->motion.motionState.transform;auto origin=read(t.translation),x=read(t.rotation.col0),y=read(t.rotation.col1),z=read(t.rotation.col2);
@@ -80,4 +85,3 @@ static void applyBuiltinHands(){
  }
  builtinPalms.store(corrected);
 }
-
