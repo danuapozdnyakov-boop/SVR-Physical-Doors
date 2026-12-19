@@ -1,3 +1,10 @@
+0.1.50 Beta
+- Recover sustained HIGGS grabs on stalled, unlocked load doors from controller motion around the hinge.
+- Check Relics of Hyrule exterior Full LOD doors with reciprocal interior links before their models load.
+- Record nearby door sources and model offsets after loading for misplaced-door reports.
+- Recognize two loose GDOS Solitude gate meshes and use native activation for them.
+- Passed 24 test programs and the SKSE runtime query check. In-game verification is pending.
+
 0.1.49 Beta
 - Leave Nchardak scripted watergate seals and the dedicated nameless door base on native models and animation.
 - Limit physical tracking to the active interior or attached cells in the active worldspace.
@@ -46,7 +53,7 @@ Log whether activation came from opening motion or an explicit grab.
 - Exclude generated leaves from active-ragdoll body collisions to reduce crushing/clutter damage; character-controller capsule collision is retained.
 - Restore hand pass-through for selected barred jail/cage doors while retaining grab interaction and body blocking.
 - Add physical support for the floor escape hatch in the Whiterun jail cell.
-- Correct the horizontal hinges of four weapon display cases (upward opening, 0–90 degrees).
+- Correct the horizontal hinges of four weapon display cases (upward opening, 0-90 degrees).
 - Add gravity-assisted closing, upper stops and closing-rebound capture for display-case lids.
 - Reduce teleport activation threshold to 12 degrees.
 - Improve reference tracking after load/base swaps; add reference/position and close-state diagnostics.

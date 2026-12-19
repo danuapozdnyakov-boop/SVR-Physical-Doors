@@ -1,6 +1,12 @@
-# SVRPhysicalDoors 0.1.49 Beta — source
+# SVRPhysicalDoors 0.1.50 Beta — source
 
-Source matching the 0.1.49 Beta runtime archive. Install the separate mod ZIP in MO2.
+Source matching the 0.1.50 Beta runtime archive. Install the separate mod ZIP in MO2.
+
+## Changes in 0.1.50
+- Recover a stalled grab on an unlocked load door using the controller's arc around the hinge. Retain the opening threshold and speed limits.
+- Check supported exterior door pairs from Relics of Hyrule for the Full LOD flag before model loading. Record nearby doors after a transition.
+- Use native activation for the two recognized loose GDOS Solitude gates. See README.txt for overrides and test locations.
+- Passed 24 standalone test programs, two GDOS fixture checks with a base-mesh control, and the SKSE version query. Headset testing is pending.
 
 ## Changes in 0.1.49
 - Leave Nchardak scripted watergate seals and the dedicated nameless door base on native models and animation.
@@ -25,11 +31,11 @@ Source matching the 0.1.49 Beta runtime archive. Install the separate mod ZIP in
 ## Build
 Windows x64; MSVC with C++23 support and Windows SDK; CMake 3.24+.
 Prepare a vcpkg x64-windows prefix containing DirectXTK and Xbyak (including their CMake config files).
-The remaining bundled dependencies are in third-party/. HIGGS is required at runtime, not shipped as a DLL.
+Supply an OpenVR SDK containing headers/openvr.h and lib/win64/openvr_api.lib. The remaining bundled dependencies are in third-party/. HIGGS is required at runtime.
 
 From an x64 Visual Studio developer shell:
 
-    cmake -S . -B build -A x64 -DDEPS="C:/vcpkg/installed/x64-windows"
+    cmake -S . -B build -A x64 -DDEPS="C:/vcpkg/installed/x64-windows" -DOPENVR_ROOT="C:/openvr"
     cmake --build build --config Release
 
 Adjust the dependency path for your machine. A clean-machine build of this release CMake setup has not been independently verified; the supplied DLL was built from the matching plugin source using the author's MSVC environment. Do not assume identical executable hashes across compiler versions.

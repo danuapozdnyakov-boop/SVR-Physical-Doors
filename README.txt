@@ -1,4 +1,23 @@
-SVRPhysicalDoors 0.1.49 Beta
+SVRPhysicalDoors 0.1.50 Beta
+
+TEST BUILD
+Install the entire ZIP as a separate MO2 mod. Enable only one version of SVR Physical Doors at a time.
+Keep existing visual patches below it. Restart Skyrim VR and check the G1.50 line in SVRPhysicalDoors.log.
+
+Pull the exit at Arcadia's Cauldron and a second Whiterun door without restarting.
+An unlocked load door that stays still during a sustained grab can follow the controller's arc around its hinge.
+The normal opening threshold still applies. Look for "portal grab recovery" in the log.
+
+With Relics of Hyrule, fast travel twice, exit Whiterun, then visit the Jarl's longhouse in Falkreath.
+Report a misplaced door with the destination, a screenshot and the log from that session.
+"Hyrule compatibility" reports the number of eligible exterior door pairs at startup.
+"arrival door" records nearby models on a forced scan. A nearby door alone is not evidence of a fault.
+
+Both recognized loose GDOS sgatedoor.nif variants use the original GDOS gate, textures and animation.
+Use normal activation at this gate. Other Solitude doors keep their existing behavior.
+Optional override in SKSE\Plugins\SVRPhysicalDoors.GDOS.ini under [NativeGDOS] only affects this gate.
+SolitudeGate=0 retains SVR physics. SolitudeGate=1 uses a loose original mesh. Omit for automatic detection.
+The changes still need headset tests on affected setups.
 
 QUEST AND SCENE COMPATIBILITY
 Nchardak scripted seals use native models and animation.
@@ -32,7 +51,7 @@ CHANGES SINCE 0.1.35
 - Exclude generated leaves from active-ragdoll body collisions to reduce crushing/clutter damage; character-controller capsule collision is retained.
 - Restore hand pass-through for selected barred jail/cage doors while retaining grab interaction and body blocking.
 - Add physical support for the floor escape hatch in the Whiterun jail cell.
-- Correct the horizontal hinges of four weapon display cases (upward opening, 0–90 degrees).
+- Correct the horizontal hinges of four weapon display cases (upward opening, 0-90 degrees).
 - Add gravity-assisted closing, upper stops and closing-rebound capture for display-case lids.
 - Reduce teleport activation threshold to 12 degrees.
 - Improve reference tracking after load/base swaps; add reference/position and close-state diagnostics.

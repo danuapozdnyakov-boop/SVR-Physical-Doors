@@ -16,6 +16,8 @@
 #include "callback_samples.h"
 #include "snapshot_cache.h"
 #include "door_exterior_cell.h"
+#include "portal_grab.h"
+#include "door_compat.h"
 static CallbackSamples physicsSamples,anchorSamples,updateSamples,selectionSamples,handSampleSamples,handApplySamples;
 #include "hinge_projection.h"
 #include "interaction_policy.h"
@@ -283,7 +285,7 @@ static HiggsAPI::IHiggsInterface001::CollisionFilterComparisonResult comparePort
  }
  return R::Continue;
 }
-struct Leaf {HingedLid lid;DoorLatch latch;std::uint32_t pickGroup=0;RE::bhkRigidBody* body=nullptr; RE::bhkRigidBody* anchor=nullptr; RE::NiAVObject* node=nullptr;RE::NiAVObject* anchorNode=nullptr;RE::NiAVObject* shadow=nullptr;RE::hkpRigidBody* contactBody=nullptr;std::uint32_t contactUid=0;const LeafProfile* profile=nullptr;std::uint32_t poseUid=0;bool poseInitialized=false;float commandedSpeed=0;float angle=0;std::uint32_t tunedUid=0;std::uint64_t tunedRevision=0;DoorMomentum momentum;std::shared_ptr<PalmContactState> palm;};
+struct Leaf {HingedLid lid;DoorLatch latch;std::uint32_t pickGroup=0;RE::bhkRigidBody* body=nullptr; RE::bhkRigidBody* anchor=nullptr; RE::NiAVObject* node=nullptr;RE::NiAVObject* anchorNode=nullptr;RE::NiAVObject* shadow=nullptr;RE::hkpRigidBody* contactBody=nullptr;std::uint32_t contactUid=0;const LeafProfile* profile=nullptr;std::uint32_t poseUid=0;bool poseInitialized=false;float commandedSpeed=0;float angle=0;std::uint32_t tunedUid=0;std::uint64_t tunedRevision=0;PortalGrab grab;DoorMomentum momentum;std::shared_ptr<PalmContactState> palm;};
 static PalmResponse TakePalmResponse(Leaf& l,float angle,float speed,bool held){
  auto state=l.palm;
  if(!state)return {angle,speed,false};
@@ -636,7 +638,7 @@ static void physics(void* w){
    if(!initialize && std::abs(axis.z)<.3f && !d.locked && d.npcTime<=0 && std::string_view(l.profile->shadow)=="Lid01"){
     auto result=l.lid.Step(limited,omega,l.profile->maxAngle,partHeld,handNear(l.body),dt);limited=result.angle;omega=result.speed;if(result.closed)l.latch.latched=true;
    }
-   if(initialize){l.momentum.reset();l.latch=DoorLatch{};if(std::abs(limited)>.05235988f){l.latch.latched=false;l.latch.canLatch=true;}}
+   if(initialize){l.grab.reset();l.momentum.reset();l.latch=DoorLatch{};if(std::abs(limited)>.05235988f){l.latch.latched=false;l.latch.canLatch=true;}}
    // Positive angle lowers this grate. Gravity pulls it toward vertical,
    // then reverses past vertical so the free leaf can swing and settle.
    const bool droppingHatch=d.floorSupport && !d.teleport && !partHeld &&
@@ -742,8 +744,25 @@ static void releaseGraceEvent(bool left,RE::TESObjectREFR* ref,bool isGrab){
 static void dropped(bool left,RE::TESObjectREFR* ref){releaseGraceEvent(left,ref,false);}
 static void grabbed(bool left,RE::TESObjectREFR* ref){
  if(!ref)return;releaseGraceEvent(left,ref,true);std::lock_guard guard(stateMutex);
+ for(auto& d:doors)if(d.teleport && d.handle==ref->GetHandle())
+  for(auto& l:d.leaves)l.grab.reset();
  for(auto& d:doors)if(d.handle==ref->GetHandle() && !d.teleport){d.npcTime=0;d.nativeLatchTime=0;d.closeRetryUntil=0;}
  for(auto& d:doors)if(d.handle==ref->GetHandle() && DoorLockpickIntent(d.locked,true,settings.lockpickOnGrab)){queue(d,true);break;}
+}
+// Sample the grabbing hand independently of the generated leaf. A stalled
+// constraint can report zero change in leaf pose even during a firm pull.
+static std::optional<float> portalTarget(PortalGrab& grab,RE::PlayerCharacter* player,
+ int hand,double now,const HingePose<V>& pose,V closed,float angle){
+ auto vr=player->GetVRNodeData();
+ RE::NiAVObject* node=vr?(hand?vr->LeftWandNode.get():vr->RightWandNode.get()):nullptr;
+ // HIGGS may pin the rendered hand to the stalled leaf. Prefer the
+ // controller transform and fall back only if no wand node exists.
+ if(!node)if(auto root=player->Get3D(true))
+  node=root->GetObjectByName(hand?"NPC L Hand [LHnd]":"NPC R Hand [RHnd]");
+ if(!node){grab.reset();return {};}
+ const auto& p=node->world.translate;
+ auto arm=add(scale({p.x,p.y,p.z},1.f/69.99125f),scale(pose.position,-1));
+ return grab.sample(hand,now,dot(arm,closed),dot(arm,cross(pose.axis,closed)),angle);
 }
 static void enforceAnchors(){
  CallbackSample sample{anchorSamples};
@@ -753,6 +772,8 @@ static void enforceAnchors(){
  const auto scene=doorScene(cell);auto world=scene.world;if(!world)return;
  std::lock_guard guard(stateMutex);if(doors.empty() || scene!=trackedScene)return;
  RE::BSWriteLockGuard worldGuard(world->worldLock);
+ auto leftBody=api->GetGrabbedRigidBody(true),rightBody=api->GetGrabbedRigidBody(false);
+ auto leftRef=api->GetGrabbedObject(true),rightRef=api->GetGrabbedObject(false);
  for(auto& d:doors){
   auto ref=d.handle.get();if(!ref || !doorIsCurrent(d,*ref,scene))continue;
   for(auto& l:d.leaves){
@@ -760,13 +781,24 @@ static void enforceAnchors(){
    if(!l.profile || !l.poseInitialized || !leaf || !anchor || leaf->uid!=l.poseUid || leaf->world!=world->GetWorld1() || anchor->world!=leaf->world)continue;
    auto& a=l.profile->axis;auto& p=l.profile->perpendicular;
    auto pose=ProjectHinge(read(anchor->motion.motionState.transform.translation),rotate(anchor,{1,0,0}),rotate(anchor,{0,1,0}),rotate(anchor,{0,0,1}),V{a[0],a[1],a[2]},V{p[0],p[1],p[2]},rotate(leaf,{p[0],p[1],p[2]}),l.angle,l.profile->maxAngle,d.locked || l.latch.latched,l.profile->oneWay?0.f:-l.profile->maxAngle);
-   const bool heldLeaf=api->GetGrabbedRigidBody(true)==l.body || api->GetGrabbedRigidBody(false)==l.body;
+   const bool heldLeaf=leftBody==l.body || rightBody==l.body;
    const double responseNow=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
+   const bool left=leftBody==l.body && leftRef==ref.get(),right=rightBody==l.body && rightRef==ref.get();
+   std::optional<float> target;
+   if(d.teleport && (left!=right) && !d.locked && !l.latch.latched && !d.activated && d.npcTime<=0){
+    const bool active=l.grab.assisted;
+    target=portalTarget(l.grab,player,int(left),responseNow,pose,rotate(anchor,{p[0],p[1],p[2]}),pose.angle);
+    if(!active && target){
+     logFile<<"portal grab recovery ref="<<std::hex<<ref->GetFormID()<<std::dec
+            <<" handArc="<<l.grab.arc<<" leafTravel="<<l.grab.peak<<'\n';logFile.flush();
+    }
+   }else l.grab.reset();
    if(heldLeaf && l.momentum.sampled && !d.locked && !l.latch.latched){
     const float dt=float(responseNow-l.momentum.time);
     if(dt>.001f && dt<.1f){
-     auto response=DoorHeldResponse(l.momentum.angle,l.momentum.lastSpeed,pose.angle,dt,l.profile->maxSpeed,l.profile->materialWeight,settings.grabAcceleration,settings.speed,settings.inertia,l.profile->heft);
-     const float angle=response.angle;
+     const float requested=target.value_or(pose.angle);
+     auto response=DoorHeldResponse(l.momentum.angle,l.momentum.lastSpeed,requested,dt,l.profile->maxSpeed,l.profile->materialWeight,settings.grabAcceleration,settings.speed,settings.inertia,l.profile->heft);
+     const float angle=target?std::clamp(response.angle,(std::min)(requested,l.momentum.angle),(std::max)(requested,l.momentum.angle)):response.angle;
      auto closed=rotate(anchor,{p[0],p[1],p[2]});
      auto direction=add(scale(closed,std::cos(angle)),scale(cross(pose.axis,closed),std::sin(angle)));
      pose=ProjectHinge(pose.position,rotate(anchor,{1,0,0}),rotate(anchor,{0,1,0}),rotate(anchor,{0,0,1}),V{a[0],a[1],a[2]},V{p[0],p[1],p[2]},direction,angle,l.profile->maxAngle,false,l.profile->oneWay?0.f:-l.profile->maxAngle);
@@ -794,16 +826,17 @@ static void enforceAnchors(){
      RE::NiUpdateData data{};data.flags.set(RE::NiUpdateData::Flag::kDisableCollision);l.node->UpdateDownwardPass(data,0);
     }
    }
-   const bool touched=api->GetGrabbedObject(true)==ref.get() || api->GetGrabbedObject(false)==ref.get() || handNear(l.body);
+   if(target && std::abs(pose.angle)>.20943951f && std::abs(*target)>.20943951f)queue(d);
+   const bool touched=leftRef==ref.get() || rightRef==ref.get() || handNear(l.body);
    const double now=std::chrono::duration<double>(std::chrono::steady_clock::now().time_since_epoch()).count();
    const bool blocked=d.locked || l.latch.latched || d.npcTime>0;
-   const bool grabbed=api->GetGrabbedRigidBody(true)==l.body || api->GetGrabbedRigidBody(false)==l.body;
+   const bool grabbed=heldLeaf;
    const bool releasing=(l.momentum.wasHeld&&!grabbed)||(l.momentum.wasTouched&&!touched);
    const bool releasedGrab=l.momentum.wasHeld;
    const float measuredBeforeRelease=l.momentum.lastSpeed;
    float omega=l.momentum.Step(now,pose.angle,beforeProjection,touched,blocked,l.profile->maxSpeed*settings.speed,grabbed);
    if((pose.angle>=l.profile->maxAngle && omega>0)||(pose.angle<=(l.profile->oneWay?0.f:-l.profile->maxAngle) && omega<0))omega=0;
-   if(releasing){logFile<<"door release ref="<<std::hex<<ref->GetFormID()<<std::dec<<" kind="<<(releasedGrab?"grab":"palm")<<" poseSpeed="<<measuredBeforeRelease<<" incoming="<<beforeProjection<<" applied="<<omega<<" cap="<<l.profile->maxSpeed*settings.speed<<" blocked="<<blocked<<'\n';logFile.flush();}
+   if(releasing){logFile<<"door release ref="<<std::hex<<ref->GetFormID()<<std::dec<<" angle="<<pose.angle<<" kind="<<(releasedGrab?"grab":"palm")<<" poseSpeed="<<measuredBeforeRelease<<" incoming="<<beforeProjection<<" applied="<<omega<<" cap="<<l.profile->maxSpeed*settings.speed<<" blocked="<<blocked<<'\n';logFile.flush();}
    auto angular=scale(pose.axis,omega),com=read(leaf->motion.motionState.sweptTransform.centerOfMassLocal);
    auto radius=add(add(scale(pose.x,com.x),scale(pose.y,com.y)),scale(pose.z,com.z));auto linear=cross(angular,radius);
    auto angularError=add(angular,scale(read(leaf->motion.angularVelocity),-1)),linearError=add(linear,scale(read(leaf->motion.linearVelocity),-1));
@@ -820,14 +853,22 @@ struct NativeGdosDoor {
  bool enabled=false;
 };
 static NativeGdosDoor nativeGdosDoors[]{
+ {"architecture\\solitude\\doors\\sgatedoor.nif", L"SolitudeGate"},
  {"dungeons\\dwemer\\door\\dwemerlargedoor01.nif", L"DwemerLargeDoor"},
  {"dungeons\\dwemer\\door\\dwemerlargedoorload01.nif", L"DwemerLargeDoorLoad"}
 };
 static void loadNativeGdosDoors(){
  for(auto& door:nativeGdosDoors){
-  if(!GetPrivateProfileIntW(L"NativeGDOS",door.key,0,L".\\Data\\SKSE\\Plugins\\SVRPhysicalDoors.GDOS.ini"))continue;
+  const bool gate=std::wstring_view(door.key)==L"SolitudeGate";
+  auto mode=GetPrivateProfileIntW(L"NativeGDOS",door.key,gate?2:0,L".\\Data\\SKSE\\Plugins\\SVRPhysicalDoors.GDOS.ini");
+  if(!mode)continue;
+  auto path=std::filesystem::path("Data/meshes")/door.model;
+  if(gate && mode!=1){
+   std::ifstream input(path,std::ios::binary);
+   if(!input || !KnownSolitudeGate(input))continue;
+  }
   std::error_code error;
-  door.enabled=std::filesystem::is_regular_file(std::filesystem::path("Data/meshes")/door.model,error);
+  door.enabled=std::filesystem::is_regular_file(path,error);
   logFile<<"GDOS native model "<<(door.enabled?"enabled: ":"missing: ")<<door.model<<'\n';
  }
 }
@@ -1008,6 +1049,7 @@ static void update(){
  nextDiscovery=discoveryStart+std::chrono::milliseconds(250);
  std::vector<Door> discovered;
  const auto exteriorCells=attachedExteriorCells(*tes,scene);
+ const auto arrival=player->GetPosition();
  ++discoveryPasses;unsigned visited=0,missingPairs=0;
  phase.store("update: discovering doors");
  auto visitDoor=[&](RE::TESObjectREFR* ref){
@@ -1024,6 +1066,17 @@ static void update(){
    if(auto found=physicalProfiles.find(name);found!=physicalProfiles.end())assigned=found->second;
   }
   if(!assigned || delegatedDoor(*assigned))return RE::BSContainer::ForEachResult::kContinue;
+  if(forcedDiscovery){
+   auto root=ref->loadedData->data3D.get();
+   auto distance=root->world.translate.GetDistance(arrival);
+   if(distance<192.f){
+    auto file=ref->GetFile(0);
+    logFile<<"arrival door cell="<<std::hex<<cellId<<" ref="<<ref->GetFormID()<<" base="<<baseId
+           <<" flags="<<ref->GetFormFlags()<<std::dec<<" source="<<(file?file->GetFilename():"dynamic"sv)
+           <<" playerDistance="<<distance<<" rootOffset="<<root->world.translate.GetDistance(ref->GetPosition())
+           <<" inScene="<<belongsToScene(*ref,scene)<<'\n';
+   }
+  }
   auto attached=attachedDoorCell(*ref,scene,exteriorCells);
   if(!attached)return RE::BSContainer::ForEachResult::kContinue;
   Door d;d.handle=ref->GetHandle();d.root=ref->loadedData->data3D.get();d.locked=ref->IsLocked() || ref->IsActivationBlocked();
@@ -1072,7 +1125,7 @@ static void update(){
   auto& old=*found->second;
   d.closeRetryUntil=old.closeRetryUntil;d.state=old.state;d.npcTime=old.npcTime;d.nativeLatchTime=old.nativeLatchTime;d.cooldown=old.cooldown;d.activated=old.activated;d.closedTime=old.closedTime;
   if(d.floorSupport==old.floorSupport){d.floorUid=old.floorUid;d.floorGroup=old.floorGroup;d.floorEnabled=old.floorEnabled;}
-  for(auto& leaf:d.leaves)for(auto& previous:old.leaves)if(leaf.body==previous.body && leaf.anchor==previous.anchor && leaf.node==previous.node && leaf.anchorNode==previous.anchorNode && leaf.shadow==previous.shadow && leaf.profile==previous.profile){leaf.lid=previous.lid;leaf.latch=previous.latch;leaf.pickGroup=previous.pickGroup;leaf.poseUid=previous.poseUid;leaf.poseInitialized=previous.poseInitialized;leaf.angle=previous.angle;leaf.commandedSpeed=previous.commandedSpeed;leaf.contactBody=previous.contactBody;leaf.contactUid=previous.contactUid;leaf.tunedUid=previous.tunedUid;leaf.tunedRevision=previous.tunedRevision;leaf.momentum=previous.momentum;leaf.palm=previous.palm;break;}
+  for(auto& leaf:d.leaves)for(auto& previous:old.leaves)if(leaf.body==previous.body && leaf.anchor==previous.anchor && leaf.node==previous.node && leaf.anchorNode==previous.anchorNode && leaf.shadow==previous.shadow && leaf.profile==previous.profile){leaf.lid=previous.lid;leaf.latch=previous.latch;leaf.pickGroup=previous.pickGroup;leaf.poseUid=previous.poseUid;leaf.poseInitialized=previous.poseInitialized;leaf.angle=previous.angle;leaf.commandedSpeed=previous.commandedSpeed;leaf.contactBody=previous.contactBody;leaf.contactUid=previous.contactUid;leaf.tunedUid=previous.tunedUid;leaf.tunedRevision=previous.tunedRevision;leaf.grab=previous.grab;leaf.momentum=previous.momentum;leaf.palm=previous.palm;break;}
  }
  const auto scanned=discovered.size();
  // Keep a missed persistent reference only while its actual cell and root
@@ -1172,6 +1225,50 @@ static void applyCapitalWindhelmDoorFix(RE::TESDataHandler& data)
  }
 }
 
+// DataLoaded only. Do not resolve linked handles while holding the form map lock.
+static void checkHyruleDoors(RE::TESDataHandler& data){
+ constexpr auto plugin="RelicsofHyruleDragonborn.esp"sv;
+ auto file=data.LookupLoadedModByName(plugin);
+ if(!file)file=data.LookupLoadedLightModByName(plugin);
+ if(!file)return;
+ constexpr auto fullLod=RE::TESObjectREFR::RecordFlags::kIsFullLOD;
+ std::vector<RE::FormID> candidates;
+ {
+  const auto& [forms,lock]=RE::TESForm::GetAllForms();
+  RE::BSReadLockGuard guard{lock};
+  if(!forms)return;
+  for(const auto& [id,form]:*forms){
+   if(!form || !file->IsFormInMod(id) || form->GetFormType()!=RE::FormType::Reference ||
+      !(form->GetFormFlags()&fullLod))continue;
+   candidates.push_back(id);
+  }
+ }
+ unsigned checked=0,changed=0;
+ for(auto id:candidates){
+  auto ref=RE::TESForm::LookupByID<RE::TESObjectREFR>(id);
+  auto base=ref?ref->GetBaseObject():nullptr;
+  if(!base || !supported.contains(base->GetFormID()))continue;
+  ++checked;
+  auto cell=ref->GetParentCell();
+  auto teleport=ref->extraList.GetByType<RE::ExtraTeleport>();
+  auto destination=teleport && teleport->teleportData?teleport->teleportData->linkedDoor.get():nullptr;
+  auto interior=destination?destination->GetParentCell():nullptr;
+  const bool paired=interior && interior->IsInteriorCell() && !destination->IsDeleted() &&
+                    hasTeleportDestination(*destination,*ref);
+  const TravelDoor door{file->IsFormInMod(id),(ref->GetFormFlags()&fullLod)!=0,
+    supported.contains(base->GetFormID()),cell && cell->IsExteriorCell(),ref->Get3D()!=nullptr,
+    ref->IsDeleted(),paired};
+  if(door.shouldClearFullLod()){
+   ref->formFlags&=~static_cast<std::uint32_t>(fullLod);
+   ++changed;
+  }
+  logFile<<"Hyrule compatibility ref="<<std::hex<<id<<" base="<<base->GetFormID()<<std::dec
+         <<" exterior="<<door.exterior<<" loaded="<<door.loaded<<" paired="<<paired
+         <<" clearedFullLOD="<<door.shouldClearFullLod()<<'\n';
+ }
+ logFile<<"Hyrule compatibility: supported Full LOD doors="<<checked<<" cleared="<<changed<<'\n';
+}
+
 static void install(){
  auto api=HiggsAPI::GetHiggsInterface();auto data=RE::TESDataHandler::GetSingleton(false);
  if(!api || !data){logFile<<"HIGGS or data handler unavailable; no models changed\n";logFile.flush();return;}
@@ -1212,6 +1309,7 @@ static void install(){
   }
  }
  applyCapitalWindhelmDoorFix(*data);
+ checkHyruleDoors(*data);
  if(auto events=RE::ScriptEventSourceHolder::GetSingleton())events->AddEventSink<RE::TESActivateEvent>(&npcDoorEvents);
  if(auto ui=RE::UI::GetSingleton())ui->AddEventSink<RE::MenuOpenCloseEvent>(&menuEvents);
  if(auto module=GetModuleHandleW(L"PhysicalCollisionVR.dll")){
@@ -1232,11 +1330,11 @@ static void install(){
  logFile<<"PCVR hand-ray bridge="<<(pcvrHandRayGroup!=nullptr || pcvrHandRayGetter!=nullptr)<<"; stack walking disabled\n";
  api->AddPreVrikPreHiggsCallback(restoreBuiltinHands);api->AddPostVrikPreHiggsCallback(sampleBuiltinHands);
  api->AddPostVrikPreHiggsCallback(repairSelectionLinks);api->AddCollisionFilterComparisonCallback(comparePortal);api->AddPrePhysicsStepCallback(physics);api->AddPostVrikPostHiggsCallback(update);api->AddPostVrikPostHiggsCallback(enforceAnchors);api->AddPostVrikPostHiggsCallback(applyBuiltinHands);api->AddGrabbedCallback(grabbed);api->AddDroppedCallback(dropped);api->AddPostVrikPostHiggsCallback(suppressDoorHighlight);
- logFile<<"G1.49 native Nchardak quest gates; scoped scene tracking; CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
+ logFile<<"G1.50 portal grab recovery; Hyrule Full LOD check; GDOS Solitude gate detection; native Nchardak quest gates; scoped scene tracking; CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
  phase.store("waiting for save load / native model loading");
 }
 SKSE_EXPORT constinit SKSE::PluginDeclaration SKSEPlugin_Version({
- .Version=REL::Version{0,1,49,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
+ .Version=REL::Version{0,1,50,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
  .StructCompatibility=SKSE::StructCompatibility::Dependent,
  .RuntimeCompatibility={REL::Version{1,4,15,0},REL::Version{1,4,15,1}},.MinimumSKSEVersion=REL::Version{0,0,0,0}
 });
