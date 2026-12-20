@@ -19,6 +19,18 @@ inline bool KnownSolitudeGate(std::istream& input){
          (bytes==414158 && s.substr(896,9)=="DoorL.002" && s.substr(909,9)=="DoorR.001"));
 }
 
+// Unlike the paired CWE entrances, this placed door has no teleport data.
+struct WindhelmStandaloneDoor {
+ static constexpr std::uint32_t localID = 0x26DC49;
+ static constexpr std::uint32_t baseID = 0x000C0E0B;
+ std::uint32_t reference, base;
+ bool exterior, hasTeleport, deleted, loaded, fullLod;
+ constexpr bool shouldClearFullLod() const {
+  return (reference & 0xFFFFFFu) == localID && base == baseID &&
+         exterior && !hasTeleport && !deleted && !loaded && fullLod;
+ }
+};
+
 struct TravelDoor {
  bool fromHyrule,fullLod,supported,exterior,loaded,deleted,pairedInterior;
  bool shouldClearFullLod() const {

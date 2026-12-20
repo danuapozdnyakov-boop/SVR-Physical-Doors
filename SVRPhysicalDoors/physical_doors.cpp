@@ -1180,7 +1180,7 @@ static void applyCapitalWindhelmDoorFix(RE::TESDataHandler& data)
   return;
  }
 
- constexpr RE::FormID windhelmMetalDoor = 0x000C0E0B;
+ constexpr RE::FormID windhelmMetalDoor = WindhelmStandaloneDoor::baseID;
  if (!supported.contains(windhelmMetalDoor)) {
   logFile << "CWE compatibility: Windhelm metal door is not using SVR physics\n";
   return;
@@ -1194,9 +1194,28 @@ static void applyCapitalWindhelmDoorFix(RE::TESDataHandler& data)
  constexpr DoorPair doorsToFix[] = {
   {0x2029BD, 0x207AE8, "Audmund's Axes"},
   {0x11AEE3, 0x115D21, "Old Temple of Talos"},
+  {0x301E00, 0x301D9C, "Sons of Talos HQ (alternate entrance)"},
   {0x2029BF, 0x2213F6, "The Bakeshop Valand"},
  };
  constexpr auto fullLod = RE::TESObjectREFR::RecordFlags::kIsFullLOD;
+ // Resolve against the plugin, never the load-order prefix from the bug report.
+ if (auto* ref = data.LookupForm<RE::TESObjectREFR>(WindhelmStandaloneDoor::localID, plugin)) {
+  const auto* base = ref->GetBaseObject();
+  const auto* cell = ref->GetParentCell();
+  const WindhelmStandaloneDoor candidate{
+   ref->GetFormID(), base ? base->GetFormID() : 0u, cell && !cell->IsInteriorCell(),
+   ref->extraList.GetByType<RE::ExtraTeleport>() != nullptr, ref->IsDeleted(),
+   ref->Get3D() != nullptr, (ref->GetFormFlags() & fullLod) != 0};
+  logFile << "CWE compatibility: standalone ref=" << std::hex << ref->GetFormID() << std::dec;
+  if (candidate.shouldClearFullLod()) {
+   ref->formFlags &= ~static_cast<std::uint32_t>(fullLod);
+   logFile << " cleared exterior Is Full LOD\n";
+  } else {
+   logFile << " skipped, exterior=" << candidate.exterior << " teleport=" << candidate.hasTeleport
+           << " deleted=" << candidate.deleted << " loaded=" << candidate.loaded
+           << " fullLOD=" << candidate.fullLod << '\n';
+  }
+ }
  for (const auto& pair : doorsToFix) {
   auto* exterior = data.LookupForm<RE::TESObjectREFR>(pair.exterior, plugin);
   auto* interior = data.LookupForm<RE::TESObjectREFR>(pair.interior, plugin);
@@ -1330,11 +1349,11 @@ static void install(){
  logFile<<"PCVR hand-ray bridge="<<(pcvrHandRayGroup!=nullptr || pcvrHandRayGetter!=nullptr)<<"; stack walking disabled\n";
  api->AddPreVrikPreHiggsCallback(restoreBuiltinHands);api->AddPostVrikPreHiggsCallback(sampleBuiltinHands);
  api->AddPostVrikPreHiggsCallback(repairSelectionLinks);api->AddCollisionFilterComparisonCallback(comparePortal);api->AddPrePhysicsStepCallback(physics);api->AddPostVrikPostHiggsCallback(update);api->AddPostVrikPostHiggsCallback(enforceAnchors);api->AddPostVrikPostHiggsCallback(applyBuiltinHands);api->AddGrabbedCallback(grabbed);api->AddDroppedCallback(dropped);api->AddPostVrikPostHiggsCallback(suppressDoorHighlight);
- logFile<<"G1.50 portal grab recovery; Hyrule Full LOD check; GDOS Solitude gate detection; native Nchardak quest gates; scoped scene tracking; CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
+ logFile<<"G1.51 CWE standalone and alternate entrance; portal grab recovery; Hyrule Full LOD check; GDOS Solitude gate detection; native Nchardak quest gates; scoped scene tracking; CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
  phase.store("waiting for save load / native model loading");
 }
 SKSE_EXPORT constinit SKSE::PluginDeclaration SKSEPlugin_Version({
- .Version=REL::Version{0,1,50,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
+ .Version=REL::Version{0,1,51,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
  .StructCompatibility=SKSE::StructCompatibility::Dependent,
  .RuntimeCompatibility={REL::Version{1,4,15,0},REL::Version{1,4,15,1}},.MinimumSKSEVersion=REL::Version{0,0,0,0}
 });

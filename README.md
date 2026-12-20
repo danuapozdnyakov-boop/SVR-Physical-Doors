@@ -1,6 +1,11 @@
-# SVRPhysicalDoors 0.1.50 Beta — source
+# SVRPhysicalDoors 0.1.51 Beta — source
 
-Source matching the 0.1.50 Beta runtime archive. Install the separate mod ZIP in MO2.
+Source matching the 0.1.51 Beta runtime archive. Install the separate mod ZIP in MO2.
+
+## Changes in 0.1.51
+- Check two more Capital Windhelm Expansion exterior references before their models load.
+- Handle xx26DC49 only without teleport data. Verify xx301E00 links both ways with xx301D9C.
+- Preserve enable parents, teleport data and all other record flags. In-game verification is pending.
 
 ## Changes in 0.1.50
 - Recover a stalled grab on an unlocked load door using the controller's arc around the hinge. Retain the opening threshold and speed limits.

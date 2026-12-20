@@ -1,3 +1,8 @@
+0.1.51 Beta
+- Address a reported stray door in Capital Windhelm Expansion (xx26DC49) and the alternate entrance xx301E00.
+- Clear Is Full LOD in memory only for matching exterior references before their models load.
+- No new ESP, meshes or configuration changes. In-game confirmation is pending.
+
 0.1.50 Beta
 - Recover sustained HIGGS grabs on stalled, unlocked load doors from controller motion around the hinge.
 - Check Relics of Hyrule exterior Full LOD doors with reciprocal interior links before their models load.

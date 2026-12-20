@@ -1,8 +1,8 @@
-SVRPhysicalDoors 0.1.50 Beta
+SVRPhysicalDoors 0.1.51 Beta
 
 TEST BUILD
 Install the entire ZIP as a separate MO2 mod. Enable only one version of SVR Physical Doors at a time.
-Keep existing visual patches below it. Restart Skyrim VR and check the G1.50 line in SVRPhysicalDoors.log.
+Keep existing visual patches below it. Restart Skyrim VR and check the G1.51 line in SVRPhysicalDoors.log.
 
 Pull the exit at Arcadia's Cauldron and a second Whiterun door without restarting.
 An unlocked load door that stays still during a sustained grab can follow the controller's arc around its hinge.
@@ -28,8 +28,10 @@ In-game quest progression and third-party modlists still require verification.
 CAPITAL WINDHELM EXPANSION COMPATIBILITY
 The fix runs automatically with WindhelmSSE.esp. No separate compatibility archive is needed.
 Replace the old SVR Physical Doors installation in MO2 and disable the earlier CWE test overlay if installed.
-Existing visual overlays for 0.1.47 can be kept because the bundled meshes are identical.
-For an affected setup, load the save, change cells once, and check if the three doors still follow you.
+Keep your 0.1.50 visual patch. The meshes have not changed.
+This update also covers the standalone door xx26DC49 and the alternate entrance xx301E00.
+The first two digits depend on load order. Only the Full LOD flag is cleared in memory.
+Leave Windhelm and fast travel twice. Check whether a stray door follows you.
 If the issue persists, include the CWE compatibility lines from SVRPhysicalDoors.log.
 The fix was checked against Capital Windhelm Expansion 1.3 CRF records and awaits an in-game MGO test.
 
