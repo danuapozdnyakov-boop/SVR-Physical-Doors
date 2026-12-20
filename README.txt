@@ -1,8 +1,14 @@
-SVRPhysicalDoors 0.1.51 Beta
+SVRPhysicalDoors 0.1.52 Beta
+
+SOLITUDE PERFORMANCE OPTION
+- Added an optional Native Solitude doors toggle under MCM > Physics (off by default).
+- Restart Skyrim VR after changing it. Keep all meshes installed. The eight models from issue #1 use normal activation wherever used, including ordinary doors and interiors.
+- Without MCM, set NativeSolitudeDoors=1 under [Physics] in SKSE/Plugins/SVRPhysicalDoors.ini. Saved MCM settings take precedence.
+- Check SVRPhysicalDoors.log for "native Solitude doors=1" and the number of matching base records. In-game performance measurements are pending.
 
 TEST BUILD
 Install the entire ZIP as a separate MO2 mod. Enable only one version of SVR Physical Doors at a time.
-Keep existing visual patches below it. Restart Skyrim VR and check the G1.51 line in SVRPhysicalDoors.log.
+Keep existing visual patches below it. Restart Skyrim VR and check the G1.52 line in SVRPhysicalDoors.log.
 
 Pull the exit at Arcadia's Cauldron and a second Whiterun door without restarting.
 An unlocked load door that stays still during a sustained grab can follow the controller's arc around its hinge.

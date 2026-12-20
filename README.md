@@ -1,6 +1,12 @@
-# SVRPhysicalDoors 0.1.51 Beta — source
+# SVRPhysicalDoors 0.1.52 Beta — source
 
-Source matching the 0.1.51 Beta runtime archive. Install the separate mod ZIP in MO2.
+Source matching the 0.1.52 Beta runtime archive. Install the separate mod ZIP in MO2.
+
+## Changes in 0.1.52
+- Added an optional Native Solitude doors toggle under MCM > Physics (off by default).
+- Restart Skyrim VR after changing it. Keep all meshes installed. The eight models from issue #1 use normal activation wherever used, including ordinary doors and interiors.
+- Without MCM, set NativeSolitudeDoors=1 under [Physics] in SKSE/Plugins/SVRPhysicalDoors.ini. Saved MCM settings take precedence.
+- Check SVRPhysicalDoors.log for "native Solitude doors=1" and the number of matching base records. In-game performance measurements are pending.
 
 ## Changes in 0.1.51
 - Check two more Capital Windhelm Expansion exterior references before their models load.

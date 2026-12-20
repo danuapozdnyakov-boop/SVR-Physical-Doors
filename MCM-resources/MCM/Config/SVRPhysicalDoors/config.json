@@ -88,6 +88,15 @@
             "step": 0.05,
             "formatString": "{2}"
           }
+        },
+        {
+          "id": "bNativeSolitudeDoors:Physics",
+          "text": "$SVD_bNativeSolitudeDoors",
+          "help": "$SVD_bNativeSolitudeDoorsHelp",
+          "type": "toggle",
+          "valueOptions": {
+            "sourceType": "ModSettingBool"
+          }
         }
       ]
     },

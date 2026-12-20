@@ -1,3 +1,15 @@
+#include "solitude_performance.h"
+static_assert(NativeSolitudeModel(true,R"(architecture\solitude\doors\shousedoor01.nif)"));
+static_assert(NativeSolitudeModel(true,R"(architecture\solitude\doors\shousedoor02.nif)"));
+static_assert(NativeSolitudeModel(true,R"(architecture\solitude\doors\shousedoor03.nif)"));
+static_assert(NativeSolitudeModel(true,R"(architecture\solitude\doors\sgatedoor.nif)"));
+static_assert(NativeSolitudeModel(true,R"(architecture\solitude\doors\slgdoor01.nif)"));
+static_assert(NativeSolitudeModel(true,R"(architecture\solitude\doors\shouseintdoor02load.nif)"));
+static_assert(NativeSolitudeModel(true,R"(architecture\solitude\doors\ssingledoorint01load.nif)"));
+static_assert(NativeSolitudeModel(true,R"(architecture\solitude\doors\smddoorholecei01.nif)"));
+static_assert(!NativeSolitudeModel(false,R"(architecture\solitude\doors\shousedoor01.nif)"));
+static_assert(!NativeSolitudeModel(true,R"(architecture\solitude\doors\sdoorjail01.nif)"));
+static_assert(!NativeSolitudeModel(true,R"(custom\shousedoor01.nif)"));
 #include "door_compat.h"
 #include <cassert>
 #include <sstream>

@@ -29,6 +29,7 @@ static CallbackSamples physicsSamples,anchorSamples,updateSamples,selectionSampl
 #include "held_response.h"
 #include "model_identity.h"
 #include "live_settings.h"
+#include "solitude_performance.h"
 #include "door_drive.h"
 #include "palm_response.h"
 #include "release_grace.h"
@@ -1293,6 +1294,10 @@ static void install(){
  if(!api || !data){logFile<<"HIGGS or data handler unavailable; no models changed\n";logFile.flush();return;}
  loadSettings();
  loadNativeGdosDoors();
+ // Install-time only. Live changes would mix native and physical roots.
+ const auto fallback=GetPrivateProfileIntA("Physics","NativeSolitudeDoors",0,R"(.\Data\SKSE\Plugins\SVRPhysicalDoors.ini)");
+ const bool nativeSolitude=GetPrivateProfileIntA("Physics","bNativeSolitudeDoors",fallback,R"(.\Data\MCM\Settings\SVRPhysicalDoors.ini)")!=0;
+ unsigned nativeSolitudeBases=0;
  // These bases are specific to Nchardak. The seals animate in Papyrus,
  // alongside a dedicated nameless door base used by the same dungeon.
  for(const RE::FormID local:{0x01D4BCu,0x01C686u}){
@@ -1317,6 +1322,11 @@ static void install(){
     logFile<<"native quest door: Nchardak base="<<std::hex<<door->GetFormID()<<std::dec<<'\n';
     break;
    }
+   if(NativeSolitudeModel(nativeSolitude,model.original)){
+    if(name==model.physical)door->SetModel(model.original);
+    ++nativeSolitudeBases;
+    break;
+   }
    if(delegatedDoor(model)){
     if(nativeGdosDoor(model) && name==model.physical)door->SetModel(model.original);
     break;
@@ -1327,6 +1337,7 @@ static void install(){
    supported.insert(door->GetFormID());assignedProfiles.emplace(door->GetFormID(),&model);break;
   }
  }
+ logFile<<"native Solitude doors="<<nativeSolitude<<" bases="<<nativeSolitudeBases<<'\n';
  applyCapitalWindhelmDoorFix(*data);
  checkHyruleDoors(*data);
  if(auto events=RE::ScriptEventSourceHolder::GetSingleton())events->AddEventSink<RE::TESActivateEvent>(&npcDoorEvents);
@@ -1349,11 +1360,11 @@ static void install(){
  logFile<<"PCVR hand-ray bridge="<<(pcvrHandRayGroup!=nullptr || pcvrHandRayGetter!=nullptr)<<"; stack walking disabled\n";
  api->AddPreVrikPreHiggsCallback(restoreBuiltinHands);api->AddPostVrikPreHiggsCallback(sampleBuiltinHands);
  api->AddPostVrikPreHiggsCallback(repairSelectionLinks);api->AddCollisionFilterComparisonCallback(comparePortal);api->AddPrePhysicsStepCallback(physics);api->AddPostVrikPostHiggsCallback(update);api->AddPostVrikPostHiggsCallback(enforceAnchors);api->AddPostVrikPostHiggsCallback(applyBuiltinHands);api->AddGrabbedCallback(grabbed);api->AddDroppedCallback(dropped);api->AddPostVrikPostHiggsCallback(suppressDoorHighlight);
- logFile<<"G1.51 CWE standalone and alternate entrance; portal grab recovery; Hyrule Full LOD check; GDOS Solitude gate detection; native Nchardak quest gates; scoped scene tracking; CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
+ logFile<<"G1.52 optional native Solitude doors; CWE standalone and alternate entrance; portal grab recovery; Hyrule Full LOD check; GDOS Solitude gate detection; native Nchardak quest gates; scoped scene tracking; CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
  phase.store("waiting for save load / native model loading");
 }
 SKSE_EXPORT constinit SKSE::PluginDeclaration SKSEPlugin_Version({
- .Version=REL::Version{0,1,51,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
+ .Version=REL::Version{0,1,52,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
  .StructCompatibility=SKSE::StructCompatibility::Dependent,
  .RuntimeCompatibility={REL::Version{1,4,15,0},REL::Version{1,4,15,1}},.MinimumSKSEVersion=REL::Version{0,0,0,0}
 });
