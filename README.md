@@ -1,6 +1,12 @@
-# SVRPhysicalDoors 0.1.52 Beta — source
+# SVRPhysicalDoors 0.1.53 Beta — source
 
-Source matching the 0.1.52 Beta runtime archive. Install the separate mod ZIP in MO2.
+Source matching the 0.1.53 Beta runtime archive. Install the separate mod ZIP in MO2.
+
+## Changes in 0.1.53
+- Sleep distant doors (MCM > Physics) is on by default. Closed, latched upright leaves beyond 768 game units switch to keyframed motion after 0.75 seconds of quiet. Approaching within 512 units or activating a door restores dynamic motion. Applies to ordinary and load doors across locations.
+- Toggle live for comparison. Without MCM, set IdleDoors=0 in [Physics] in SKSE/Plugins/SVRPhysicalDoors.ini to disable. Saved MCM settings take precedence.
+- Test with all meshes installed and Native Solitude doors OFF. Restart after changing that separate option. Compare the same idle save with Sleep distant doors off and on. Check parkedLeaves, wakes, failures and frame times. Test grabbing, NPC passage and travel after approaching.
+- Experimental. Skyrim VR measurements and in-game validation are pending.
 
 ## Changes in 0.1.52
 - Added an optional Native Solitude doors toggle under MCM > Physics (off by default).

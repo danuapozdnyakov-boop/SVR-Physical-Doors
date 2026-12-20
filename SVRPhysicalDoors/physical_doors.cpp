@@ -30,6 +30,7 @@ static CallbackSamples physicsSamples,anchorSamples,updateSamples,selectionSampl
 #include "model_identity.h"
 #include "live_settings.h"
 #include "solitude_performance.h"
+#include "door_idle.h"
 #include "door_drive.h"
 #include "palm_response.h"
 #include "release_grace.h"
@@ -41,7 +42,7 @@ static CallbackSamples physicsSamples,anchorSamples,updateSamples,selectionSampl
 using namespace std::literals;
 static std::ofstream logFile;
 
-struct Settings {float angularDamping=.08f,inertia=3.f,speed=6.f,hingeFriction=.15f,grabAcceleration=8.f,palmStrength=1.f;bool lockpickOnGrab=true,showDoor=true,disableHighlight=false;};
+struct Settings {float angularDamping=.08f,inertia=3.f,speed=6.f,hingeFriction=.15f,grabAcceleration=8.f,palmStrength=1.f;bool idleDoors=true,lockpickOnGrab=true,showDoor=true,disableHighlight=false;};
 static Settings settings;
 static std::uint64_t tuningRevision=1;
 struct InertiaBaseline {std::uint32_t uid;float inverse[3];};
@@ -60,6 +61,7 @@ static void loadSettings(){
   char value[64]{};GetPrivateProfileStringA(section,key,"",value,sizeof(value),user);
   return DoorSettingValue(value,fallback,lo,hi);
  };
+ settings.idleDoors=mcm("Physics","bIdleDoors",GetPrivateProfileIntA("Physics","IdleDoors",1,path)?1.f:0.f,0.f,1.f)!=0;
  settings.angularDamping=mcm("Physics","fDamping",settings.angularDamping,0.f,2.f);
  settings.inertia=mcm("Physics","fInertia",settings.inertia,.5f,4.f);
  settings.speed=mcm("Physics","fSpeedLimit",settings.speed,.25f,16.f);
@@ -286,7 +288,7 @@ static HiggsAPI::IHiggsInterface001::CollisionFilterComparisonResult comparePort
  }
  return R::Continue;
 }
-struct Leaf {HingedLid lid;DoorLatch latch;std::uint32_t pickGroup=0;RE::bhkRigidBody* body=nullptr; RE::bhkRigidBody* anchor=nullptr; RE::NiAVObject* node=nullptr;RE::NiAVObject* anchorNode=nullptr;RE::NiAVObject* shadow=nullptr;RE::hkpRigidBody* contactBody=nullptr;std::uint32_t contactUid=0;const LeafProfile* profile=nullptr;std::uint32_t poseUid=0;bool poseInitialized=false;float commandedSpeed=0;float angle=0;std::uint32_t tunedUid=0;std::uint64_t tunedRevision=0;PortalGrab grab;DoorMomentum momentum;std::shared_ptr<PalmContactState> palm;};
+struct Leaf {DoorIdle idle;HingedLid lid;DoorLatch latch;std::uint32_t pickGroup=0;RE::bhkRigidBody* body=nullptr; RE::bhkRigidBody* anchor=nullptr; RE::NiAVObject* node=nullptr;RE::NiAVObject* anchorNode=nullptr;RE::NiAVObject* shadow=nullptr;RE::hkpRigidBody* contactBody=nullptr;std::uint32_t contactUid=0;const LeafProfile* profile=nullptr;std::uint32_t poseUid=0;bool poseInitialized=false;float commandedSpeed=0;float angle=0;std::uint32_t tunedUid=0;std::uint64_t tunedRevision=0;PortalGrab grab;DoorMomentum momentum;std::shared_ptr<PalmContactState> palm;};
 static PalmResponse TakePalmResponse(Leaf& l,float angle,float speed,bool held){
  auto state=l.palm;
  if(!state)return {angle,speed,false};
@@ -535,6 +537,9 @@ static void physics(void* w){
  static std::vector<std::pair<RE::hkpRigidBody*,std::shared_ptr<PalmContactState>>> palmSnapshot;
  pickFilters.clear();grilles.clear();portals.clear();palmSnapshot.clear();
  const auto palmSerial=++palmStep;
+ unsigned parkedCount=0,parkBudget=4;
+ static unsigned parks=0,wakes=0,parkFailures=0;
+ const auto playerPos=player?player->GetPosition():RE::NiPoint3{};
  HatchFilters floors;
  std::vector<RE::hkpRigidBody*> refreshFloors;
  for(unsigned i=0;i<2;++i){auto n=api->GetHandRigidBody(i!=0);auto b=n?n->AsBhkRigidBody():nullptr;palmBodies[i].store(b?b->GetRigidBody():nullptr);}
@@ -561,6 +566,9 @@ static void physics(void* w){
   d.npcTime=(std::max)(0.f,d.npcTime-dt);d.nativeLatchTime=(std::max)(0.f,d.nativeLatchTime-dt);d.cooldown=(std::max)(0.f,d.cooldown-dt);
   float maxAngle=0,maxSpeed=0;
   bool hasLeafPose=false;
+  const float distance=player?playerPos.GetDistance(d.root->world.translate):0.f;
+  const bool busy=held || d.activated || d.npcTime>0 || d.nativeLatchTime>0 ||
+                  d.cooldown>0 || (d.state!=0 && d.state!=3);
   for(auto& l:d.leaves){
    auto leaf=l.body->GetRigidBody(),anchor=l.anchor->GetRigidBody();
    if(!leaf || !anchor || leaf->world!=world->GetWorld1() || anchor->world!=leaf->world)continue;
@@ -569,12 +577,52 @@ static void physics(void* w){
    // Native door activation may keyframe collision branches. Restore only OUR
    // generated leaf using the engine API, never by assigning a motion enum/vtable.
    unsigned motion=static_cast<unsigned>(*leaf->motion.type);
-   if(DoorNeedsDynamicRepair(motion,partHeld)){
-    static REL::Relocation<void(*)(RE::bhkRigidBody*,std::uint32_t,std::uint32_t,std::uint32_t)> setMotion{REL::Offset(0xE08040)};
-    setMotion(l.body,1,1,0); // dynamic, activate, full collision-filter update (Skyrim VR)
-    leaf->collidable.broadPhaseHandle.objectQualityType=5;
-    logFile<<"selection repaired ref="<<std::hex<<ref->GetFormID()<<std::dec<<" oldMotion="<<motion<<" newMotion="<<static_cast<unsigned>(*leaf->motion.type)<<'\n';logFile.flush();
+   // Only park generated, closed vertical leaves. Never change the anchor,
+   // portals' backing bodies, lids, grates or a body controlled by HIGGS.
+   if(!l.poseInitialized || l.poseUid!=leaf->uid)l.idle={};
+   if(l.idle.parked && motion!=4){l.idle={};l.tunedRevision=0;}
+   bool ready=l.profile && l.poseInitialized && l.poseUid==leaf->uid &&
+     !d.floorSupport && l.latch.latched && !l.latch.wasHeld &&
+     std::abs(l.angle)<.001f && std::abs(l.commandedSpeed)<.01f &&
+     std::abs(rotate(anchor,{l.profile->axis[0],l.profile->axis[1],l.profile->axis[2]}).z)>.95f;
+   const bool handOwns=bodyLeft==l.body || bodyRight==l.body;
+   bool park=l.idle.want(settings.idleDoors,distance,ready,busy || handOwns,dt);
+   if(park && handNear(l.body)){park=false;l.idle.quiet=0;}
+   static REL::Relocation<void(*)(RE::bhkRigidBody*,std::uint32_t,std::uint32_t,std::uint32_t)> changeMotion{REL::Offset(0xE08040)};
+   if(park && !l.idle.parked && parkBudget && motion>=1 && motion<=3){
+    --parkBudget;
+    leaf->SetLinearVelocity(packed({0,0,0}));
+    leaf->SetAngularVelocity(packed({0,0,0}));
+    changeMotion(l.body,4,1,0);
+    motion=static_cast<unsigned>(*leaf->motion.type);
+    if(motion==4){l.idle.parked=true;++parks;l.grab.reset();l.momentum.reset();}
+    else{l.idle.failed=true;++parkFailures;}
    }
+   if(l.idle.parked && park){
+    ++parkedCount;
+    const auto info=leaf->collidable.broadPhaseHandle.collisionFilterInfo.filter;
+    if(l.pickGroup){
+     pickFilters.push_back(info);
+     if(std::string_view(l.profile->leaf).starts_with("SVR_GrabOnly_"))grilles.push_back(info);
+    }
+    if(l.palm)palmSnapshot.emplace_back(leaf,l.palm);
+    continue;
+   }
+   if(DoorNeedsDynamicRepair(motion,partHeld)){
+    changeMotion(l.body,1,1,0); // dynamic, activate, full collision-filter update (Skyrim VR)
+    const auto restored=static_cast<unsigned>(*leaf->motion.type);
+    if(restored<1 || restored>3){
+     if(l.idle.parked)++parkFailures;
+     continue;
+    }
+    leaf->collidable.broadPhaseHandle.objectQualityType=5;
+    if(l.idle.parked){
+     l.idle.parked=false;l.tunedRevision=0;++wakes;
+    }else{
+     logFile<<"selection repaired ref="<<std::hex<<ref->GetFormID()<<std::dec<<" oldMotion="<<motion<<" newMotion="<<restored<<'\n';logFile.flush();
+    }
+   }
+   if(l.idle.parked)continue; // HIGGS owns the motion type during a grab.
    if(l.node && l.node->GetUserData()!=ref.get())l.node->SetUserData(ref.get());
    if(!leaf->userData)leaf->userData=reinterpret_cast<std::uintptr_t>(l.body);
    if(!partHeld)if(auto filter=RE::bhkCollisionFilter::GetSingleton()){
@@ -729,6 +777,7 @@ static void physics(void* w){
  palmCache.Publish(palmSnapshot,palmContacts);
  static auto reported=std::chrono::steady_clock::now();
  if(now-reported>std::chrono::seconds(10)){
+  logFile<<"idle doors enabled="<<settings.idleDoors<<" parkedLeaves="<<parkedCount<<" parks="<<parks<<" wakes="<<wakes<<" failures="<<parkFailures<<'\n';
   logFile<<"suppressed door/world contacts="<<disabledDoorContacts.load()<<'\n';logFile.flush();reported=now;
  }
  phase.store("idle after physics");
@@ -779,7 +828,7 @@ static void enforceAnchors(){
   auto ref=d.handle.get();if(!ref || !doorIsCurrent(d,*ref,scene))continue;
   for(auto& l:d.leaves){
    auto leaf=l.body->GetRigidBody(),anchor=l.anchor->GetRigidBody();
-   if(!l.profile || !l.poseInitialized || !leaf || !anchor || leaf->uid!=l.poseUid || leaf->world!=world->GetWorld1() || anchor->world!=leaf->world)continue;
+   if(l.idle.parked || !l.profile || !l.poseInitialized || !leaf || !anchor || leaf->uid!=l.poseUid || leaf->world!=world->GetWorld1() || anchor->world!=leaf->world)continue;
    auto& a=l.profile->axis;auto& p=l.profile->perpendicular;
    auto pose=ProjectHinge(read(anchor->motion.motionState.transform.translation),rotate(anchor,{1,0,0}),rotate(anchor,{0,1,0}),rotate(anchor,{0,0,1}),V{a[0],a[1],a[2]},V{p[0],p[1],p[2]},rotate(leaf,{p[0],p[1],p[2]}),l.angle,l.profile->maxAngle,d.locked || l.latch.latched,l.profile->oneWay?0.f:-l.profile->maxAngle);
    const bool heldLeaf=leftBody==l.body || rightBody==l.body;
@@ -1126,7 +1175,7 @@ static void update(){
   auto& old=*found->second;
   d.closeRetryUntil=old.closeRetryUntil;d.state=old.state;d.npcTime=old.npcTime;d.nativeLatchTime=old.nativeLatchTime;d.cooldown=old.cooldown;d.activated=old.activated;d.closedTime=old.closedTime;
   if(d.floorSupport==old.floorSupport){d.floorUid=old.floorUid;d.floorGroup=old.floorGroup;d.floorEnabled=old.floorEnabled;}
-  for(auto& leaf:d.leaves)for(auto& previous:old.leaves)if(leaf.body==previous.body && leaf.anchor==previous.anchor && leaf.node==previous.node && leaf.anchorNode==previous.anchorNode && leaf.shadow==previous.shadow && leaf.profile==previous.profile){leaf.lid=previous.lid;leaf.latch=previous.latch;leaf.pickGroup=previous.pickGroup;leaf.poseUid=previous.poseUid;leaf.poseInitialized=previous.poseInitialized;leaf.angle=previous.angle;leaf.commandedSpeed=previous.commandedSpeed;leaf.contactBody=previous.contactBody;leaf.contactUid=previous.contactUid;leaf.tunedUid=previous.tunedUid;leaf.tunedRevision=previous.tunedRevision;leaf.grab=previous.grab;leaf.momentum=previous.momentum;leaf.palm=previous.palm;break;}
+  for(auto& leaf:d.leaves)for(auto& previous:old.leaves)if(leaf.body==previous.body && leaf.anchor==previous.anchor && leaf.node==previous.node && leaf.anchorNode==previous.anchorNode && leaf.shadow==previous.shadow && leaf.profile==previous.profile){leaf.idle=previous.idle;leaf.lid=previous.lid;leaf.latch=previous.latch;leaf.pickGroup=previous.pickGroup;leaf.poseUid=previous.poseUid;leaf.poseInitialized=previous.poseInitialized;leaf.angle=previous.angle;leaf.commandedSpeed=previous.commandedSpeed;leaf.contactBody=previous.contactBody;leaf.contactUid=previous.contactUid;leaf.tunedUid=previous.tunedUid;leaf.tunedRevision=previous.tunedRevision;leaf.grab=previous.grab;leaf.momentum=previous.momentum;leaf.palm=previous.palm;break;}
  }
  const auto scanned=discovered.size();
  // Keep a missed persistent reference only while its actual cell and root
@@ -1360,11 +1409,11 @@ static void install(){
  logFile<<"PCVR hand-ray bridge="<<(pcvrHandRayGroup!=nullptr || pcvrHandRayGetter!=nullptr)<<"; stack walking disabled\n";
  api->AddPreVrikPreHiggsCallback(restoreBuiltinHands);api->AddPostVrikPreHiggsCallback(sampleBuiltinHands);
  api->AddPostVrikPreHiggsCallback(repairSelectionLinks);api->AddCollisionFilterComparisonCallback(comparePortal);api->AddPrePhysicsStepCallback(physics);api->AddPostVrikPostHiggsCallback(update);api->AddPostVrikPostHiggsCallback(enforceAnchors);api->AddPostVrikPostHiggsCallback(applyBuiltinHands);api->AddGrabbedCallback(grabbed);api->AddDroppedCallback(dropped);api->AddPostVrikPostHiggsCallback(suppressDoorHighlight);
- logFile<<"G1.52 optional native Solitude doors; CWE standalone and alternate entrance; portal grab recovery; Hyrule Full LOD check; GDOS Solitude gate detection; native Nchardak quest gates; scoped scene tracking; CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
+ logFile<<"G1.53 distant idle doors; optional native Solitude doors; CWE standalone and alternate entrance; portal grab recovery; Hyrule Full LOD check; GDOS Solitude gate detection; native Nchardak quest gates; scoped scene tracking; CWE compatibility; GDOS native mechanism compatibility; optimized snapshots and scene discovery; weighted prison hatch; active-world startup fallback; Whiterun floor grate support; Riften stall delegation; validated lockpick intent; gravity lids; NPC contact native-open fallback; capsule-only actor contacts; permeable grilles; confirmed released close-state sync; physical display-case hinges; reference lifecycle repair; native display-case fallback; portal threshold=12deg; integrated optional hand interaction; half-second sustained palm contact gate; native ordinary-door state sync; release grace=0.5s; registered; patched base doors="<<supported.size()<<" models="<<std::size(MODELS)<<"; contour colliders; per-leaf wall contact suppression; actor/hand contacts retained; size-based mass; cell tracking reset\n";logFile.flush();
  phase.store("waiting for save load / native model loading");
 }
 SKSE_EXPORT constinit SKSE::PluginDeclaration SKSEPlugin_Version({
- .Version=REL::Version{0,1,52,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
+ .Version=REL::Version{0,1,53,0},.Name="SVRPhysicalDoors"sv,.Author="Local physical doors"sv,
  .StructCompatibility=SKSE::StructCompatibility::Dependent,
  .RuntimeCompatibility={REL::Version{1,4,15,0},REL::Version{1,4,15,1}},.MinimumSKSEVersion=REL::Version{0,0,0,0}
 });

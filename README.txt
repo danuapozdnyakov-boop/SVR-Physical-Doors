@@ -1,4 +1,10 @@
-SVRPhysicalDoors 0.1.52 Beta
+SVRPhysicalDoors 0.1.53 Beta
+
+DISTANT DOOR PHYSICS
+- Sleep distant doors (MCM > Physics) is on by default. Closed, latched upright leaves beyond 768 game units switch to keyframed motion after 0.75 seconds of quiet. Approaching within 512 units or activating a door restores dynamic motion. Applies to ordinary and load doors across locations.
+- Toggle live for comparison. Without MCM, set IdleDoors=0 in [Physics] in SKSE/Plugins/SVRPhysicalDoors.ini to disable. Saved MCM settings take precedence.
+- Test with all meshes installed and Native Solitude doors OFF. Restart after changing that separate option. Compare the same idle save with Sleep distant doors off and on. Check parkedLeaves, wakes, failures and frame times. Test grabbing, NPC passage and travel after approaching.
+- Experimental. Skyrim VR measurements and in-game validation are pending.
 
 SOLITUDE PERFORMANCE OPTION
 - Added an optional Native Solitude doors toggle under MCM > Physics (off by default).
@@ -8,7 +14,7 @@ SOLITUDE PERFORMANCE OPTION
 
 TEST BUILD
 Install the entire ZIP as a separate MO2 mod. Enable only one version of SVR Physical Doors at a time.
-Keep existing visual patches below it. Restart Skyrim VR and check the G1.52 line in SVRPhysicalDoors.log.
+Keep existing visual patches below it. Restart Skyrim VR and check the G1.53 line in SVRPhysicalDoors.log.
 
 Pull the exit at Arcadia's Cauldron and a second Whiterun door without restarting.
 An unlocked load door that stays still during a sustained grab can follow the controller's arc around its hinge.
